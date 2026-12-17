@@ -51,6 +51,7 @@ interface SyncSaveSettings {
   syncConfig: boolean;
   conflictStrategy: string;
   syncMode: string;
+  confirmSyncModeBeforeSync: boolean;
   localDeleteDestination: "system-trash" | "obsidian-trash";
   largeChangeThreshold: number;
   trashRetentionDays: number;
@@ -85,6 +86,7 @@ const DEFAULT_SETTINGS: SyncSaveSettings = {
   syncConfig: false,
   conflictStrategy: "keep-newer",
   syncMode: "bidirectional",
+  confirmSyncModeBeforeSync: true,
   localDeleteDestination: "system-trash",
   largeChangeThreshold: 50,
   trashRetentionDays: 30,
@@ -136,7 +138,7 @@ export default class SyncSavePlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
         if (this.settings.syncOnSave && file instanceof TFile) {
-          this.manualSync();
+          this.manualSync({ skipConfirm: true });
         }
       })
     );
@@ -320,10 +322,83 @@ export default class SyncSavePlugin extends Plugin {
   private isCurrentlySyncing = false;
   private pendingConflictCopyPaths: string[] | null = null;
 
-  async manualSync(): Promise<void> {
+  private confirmSyncMode(): Promise<boolean> {
+    const modeInfo: Record<string, { label: string; desc: string; danger?: string }> = {
+      "bidirectional": {
+        label: "雙向同步（預設）",
+        desc: "自動比對本機與雲端的最新異動，將兩端檔案同步至最新狀態。不傳播刪除。",
+      },
+      "upload-only": {
+        label: "增量推送",
+        desc: "將本機的新增或修改單向同步上傳到雲端，不下載雲端的變更。",
+      },
+      "download-only": {
+        label: "增量拉取（單向回復）",
+        desc: "將雲端檔案單向同步下載並覆蓋至本機，不發送本機的任何修改。",
+        danger: "⚠️ 本機較新的修改會被雲端版本覆蓋。",
+      },
+      "local-cleanup": {
+        label: "整理本地資料庫（僅本機）",
+        desc: "掃描本地 Vault，以檔名找出重複檔案，將根目錄檔案移至本機回收桶，不連線雲端。",
+        danger: "⚠️ 本機檔案會被移至回收桶。",
+      },
+      "upload-delete": {
+        label: "增量推送帶刪除",
+        desc: "將本機新增或修改推送到雲端，並把本機已刪除的遠端檔案移入雲端垃圾桶。",
+        danger: "⚠️ 刪除會傳播：本機已刪除的檔案，雲端也會被移除。",
+      },
+      "download-delete": {
+        label: "增量拉取帶刪除",
+        desc: "將雲端新增或修改拉取到本機，並把雲端已刪除的本機檔案移入選定的本機垃圾桶。",
+        danger: "⚠️ 刪除會傳播：雲端已刪除的檔案，本機也會被移除。",
+      },
+    };
+    const info = modeInfo[this.settings.syncMode] || modeInfo["bidirectional"];
+    return new Promise((resolve) => {
+      const modal = new Modal(this.app);
+      modal.titleEl.setText("確認同步模式");
+      modal.contentEl.createEl("p", { text: `目前的同步模式：${info.label}` });
+      modal.contentEl.createEl("p", { text: info.desc });
+      if (info.danger) {
+        const dangerEl = modal.contentEl.createEl("p", { text: info.danger });
+        dangerEl.style.color = "var(--text-error)";
+        dangerEl.style.fontWeight = "bold";
+      }
+      const buttonRow = modal.contentEl.createDiv();
+      buttonRow.style.display = "flex";
+      buttonRow.style.gap = "8px";
+      buttonRow.style.justifyContent = "flex-end";
+      buttonRow.style.marginTop = "12px";
+      let settled = false;
+      const finish = (result: boolean) => {
+        if (settled) return;
+        settled = true;
+        modal.close();
+        resolve(result);
+      };
+      const cancelButton = buttonRow.createEl("button", { text: "取消" });
+      cancelButton.addEventListener("click", () => finish(false));
+      const confirmButton = buttonRow.createEl("button", { text: "確認同步", cls: "mod-cta" });
+      confirmButton.addEventListener("click", () => finish(true));
+      modal.onClose = () => {
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      };
+      modal.open();
+    });
+  }
+
+  async manualSync(options?: { skipConfirm?: boolean }): Promise<void> {
     if (this.isCurrentlySyncing) {
       new Notice("同步目前正在進行中，請稍候...");
       return;
+    }
+
+    if (this.settings.confirmSyncModeBeforeSync && !options?.skipConfirm) {
+      const confirmed = await this.confirmSyncMode();
+      if (!confirmed) return;
     }
 
     const enabled = this.settings.enabledProviders;
@@ -446,7 +521,7 @@ export default class SyncSavePlugin extends Plugin {
     if (this.settings.syncInterval > 0) {
       this.registerInterval(
         window.setInterval(() => {
-          this.manualSync();
+          this.manualSync({ skipConfirm: true });
         }, this.settings.syncInterval * 60 * 1000)
       );
     }
