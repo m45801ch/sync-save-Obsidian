@@ -532,7 +532,26 @@ export class SyncService {
 
   private async replacePathAtomically(tempPath: string, targetPath: string): Promise<void> {
     try {
-      await this.vault.adapter.rename(tempPath, targetPath);
+      // Obsidian's adapter.rename throws "Destination file already exists!"
+      // when the target exists instead of overwriting it. Move the existing
+      // target aside first so a failed rename can restore it, keeping the
+      // original file intact until the verified temp file is in place.
+      const backupPath = `${targetPath}.sync-save-backup-${Date.now()}`;
+      const hadTarget = await this.vault.adapter.exists(targetPath);
+      if (hadTarget) {
+        await this.vault.adapter.rename(targetPath, backupPath);
+      }
+      try {
+        await this.vault.adapter.rename(tempPath, targetPath);
+      } catch (error) {
+        if (hadTarget && await this.vault.adapter.exists(backupPath)) {
+          await this.vault.adapter.rename(backupPath, targetPath);
+        }
+        throw error;
+      }
+      if (hadTarget && await this.vault.adapter.exists(backupPath)) {
+        await this.vault.adapter.remove(backupPath);
+      }
     } catch (error) {
       if (await this.vault.adapter.exists(tempPath)) await this.vault.adapter.remove(tempPath);
       throw error;
