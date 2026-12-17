@@ -848,6 +848,13 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
 
     const divider4 = card.createDiv({ cls: "sync-settings-divider" });
 
+    this.toggleField(card, "同步前確認同步模式", "手動同步前彈出對話框顯示目前的同步模式，確認後才開始（帶刪除的模式會特別警告）", this.plugin.settings.confirmSyncModeBeforeSync, (v) => {
+      this.plugin.settings.confirmSyncModeBeforeSync = v;
+      this.plugin.saveSettings();
+    });
+
+    const divider4_5 = card.createDiv({ cls: "sync-settings-divider" });
+
     const modeSetting = card.createDiv({ cls: "sync-form-group" });
     modeSetting.createDiv({ cls: "sync-form-label", text: "同步模式 (Sync Mode)" });
     const modeSelect = modeSetting.createEl("select", { cls: "sync-input" });
