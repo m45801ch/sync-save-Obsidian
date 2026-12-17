@@ -689,7 +689,22 @@ var SyncService = class {
   }
   async replacePathAtomically(tempPath, targetPath) {
     try {
-      await this.vault.adapter.rename(tempPath, targetPath);
+      const backupPath = `${targetPath}.sync-save-backup-${Date.now()}`;
+      const hadTarget = await this.vault.adapter.exists(targetPath);
+      if (hadTarget) {
+        await this.vault.adapter.rename(targetPath, backupPath);
+      }
+      try {
+        await this.vault.adapter.rename(tempPath, targetPath);
+      } catch (error) {
+        if (hadTarget && await this.vault.adapter.exists(backupPath)) {
+          await this.vault.adapter.rename(backupPath, targetPath);
+        }
+        throw error;
+      }
+      if (hadTarget && await this.vault.adapter.exists(backupPath)) {
+        await this.vault.adapter.remove(backupPath);
+      }
     } catch (error) {
       if (await this.vault.adapter.exists(tempPath))
         await this.vault.adapter.remove(tempPath);
