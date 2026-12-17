@@ -3437,6 +3437,11 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
       this.plugin.saveSettings();
     }, "*.tmp, archive/*\uFF0C\u591A\u500B\u898F\u5247\u4EE5\u9017\u865F\u5206\u9694");
     const divider4 = card.createDiv({ cls: "sync-settings-divider" });
+    this.toggleField(card, "\u540C\u6B65\u524D\u78BA\u8A8D\u540C\u6B65\u6A21\u5F0F", "\u624B\u52D5\u540C\u6B65\u524D\u5F48\u51FA\u5C0D\u8A71\u6846\u986F\u793A\u76EE\u524D\u7684\u540C\u6B65\u6A21\u5F0F\uFF0C\u78BA\u8A8D\u5F8C\u624D\u958B\u59CB\uFF08\u5E36\u522A\u9664\u7684\u6A21\u5F0F\u6703\u7279\u5225\u8B66\u544A\uFF09", this.plugin.settings.confirmSyncModeBeforeSync, (v) => {
+      this.plugin.settings.confirmSyncModeBeforeSync = v;
+      this.plugin.saveSettings();
+    });
+    const divider4_5 = card.createDiv({ cls: "sync-settings-divider" });
     const modeSetting = card.createDiv({ cls: "sync-form-group" });
     modeSetting.createDiv({ cls: "sync-form-label", text: "\u540C\u6B65\u6A21\u5F0F (Sync Mode)" });
     const modeSelect = modeSetting.createEl("select", { cls: "sync-input" });
@@ -3751,6 +3756,7 @@ var DEFAULT_SETTINGS = {
   syncConfig: false,
   conflictStrategy: "keep-newer",
   syncMode: "bidirectional",
+  confirmSyncModeBeforeSync: true,
   localDeleteDestination: "system-trash",
   largeChangeThreshold: 50,
   trashRetentionDays: 30,
@@ -3796,7 +3802,7 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
         if (this.settings.syncOnSave && file instanceof import_obsidian7.TFile) {
-          this.manualSync();
+          this.manualSync({ skipConfirm: true });
         }
       })
     );
@@ -3953,10 +3959,83 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
         return null;
     }
   }
-  async manualSync() {
+  confirmSyncMode() {
+    const modeInfo = {
+      "bidirectional": {
+        label: "\u96D9\u5411\u540C\u6B65\uFF08\u9810\u8A2D\uFF09",
+        desc: "\u81EA\u52D5\u6BD4\u5C0D\u672C\u6A5F\u8207\u96F2\u7AEF\u7684\u6700\u65B0\u7570\u52D5\uFF0C\u5C07\u5169\u7AEF\u6A94\u6848\u540C\u6B65\u81F3\u6700\u65B0\u72C0\u614B\u3002\u4E0D\u50B3\u64AD\u522A\u9664\u3002"
+      },
+      "upload-only": {
+        label: "\u589E\u91CF\u63A8\u9001",
+        desc: "\u5C07\u672C\u6A5F\u7684\u65B0\u589E\u6216\u4FEE\u6539\u55AE\u5411\u540C\u6B65\u4E0A\u50B3\u5230\u96F2\u7AEF\uFF0C\u4E0D\u4E0B\u8F09\u96F2\u7AEF\u7684\u8B8A\u66F4\u3002"
+      },
+      "download-only": {
+        label: "\u589E\u91CF\u62C9\u53D6\uFF08\u55AE\u5411\u56DE\u5FA9\uFF09",
+        desc: "\u5C07\u96F2\u7AEF\u6A94\u6848\u55AE\u5411\u540C\u6B65\u4E0B\u8F09\u4E26\u8986\u84CB\u81F3\u672C\u6A5F\uFF0C\u4E0D\u767C\u9001\u672C\u6A5F\u7684\u4EFB\u4F55\u4FEE\u6539\u3002",
+        danger: "\u26A0\uFE0F \u672C\u6A5F\u8F03\u65B0\u7684\u4FEE\u6539\u6703\u88AB\u96F2\u7AEF\u7248\u672C\u8986\u84CB\u3002"
+      },
+      "local-cleanup": {
+        label: "\u6574\u7406\u672C\u5730\u8CC7\u6599\u5EAB\uFF08\u50C5\u672C\u6A5F\uFF09",
+        desc: "\u6383\u63CF\u672C\u5730 Vault\uFF0C\u4EE5\u6A94\u540D\u627E\u51FA\u91CD\u8907\u6A94\u6848\uFF0C\u5C07\u6839\u76EE\u9304\u6A94\u6848\u79FB\u81F3\u672C\u6A5F\u56DE\u6536\u6876\uFF0C\u4E0D\u9023\u7DDA\u96F2\u7AEF\u3002",
+        danger: "\u26A0\uFE0F \u672C\u6A5F\u6A94\u6848\u6703\u88AB\u79FB\u81F3\u56DE\u6536\u6876\u3002"
+      },
+      "upload-delete": {
+        label: "\u589E\u91CF\u63A8\u9001\u5E36\u522A\u9664",
+        desc: "\u5C07\u672C\u6A5F\u65B0\u589E\u6216\u4FEE\u6539\u63A8\u9001\u5230\u96F2\u7AEF\uFF0C\u4E26\u628A\u672C\u6A5F\u5DF2\u522A\u9664\u7684\u9060\u7AEF\u6A94\u6848\u79FB\u5165\u96F2\u7AEF\u5783\u573E\u6876\u3002",
+        danger: "\u26A0\uFE0F \u522A\u9664\u6703\u50B3\u64AD\uFF1A\u672C\u6A5F\u5DF2\u522A\u9664\u7684\u6A94\u6848\uFF0C\u96F2\u7AEF\u4E5F\u6703\u88AB\u79FB\u9664\u3002"
+      },
+      "download-delete": {
+        label: "\u589E\u91CF\u62C9\u53D6\u5E36\u522A\u9664",
+        desc: "\u5C07\u96F2\u7AEF\u65B0\u589E\u6216\u4FEE\u6539\u62C9\u53D6\u5230\u672C\u6A5F\uFF0C\u4E26\u628A\u96F2\u7AEF\u5DF2\u522A\u9664\u7684\u672C\u6A5F\u6A94\u6848\u79FB\u5165\u9078\u5B9A\u7684\u672C\u6A5F\u5783\u573E\u6876\u3002",
+        danger: "\u26A0\uFE0F \u522A\u9664\u6703\u50B3\u64AD\uFF1A\u96F2\u7AEF\u5DF2\u522A\u9664\u7684\u6A94\u6848\uFF0C\u672C\u6A5F\u4E5F\u6703\u88AB\u79FB\u9664\u3002"
+      }
+    };
+    const info = modeInfo[this.settings.syncMode] || modeInfo["bidirectional"];
+    return new Promise((resolve) => {
+      const modal = new import_obsidian7.Modal(this.app);
+      modal.titleEl.setText("\u78BA\u8A8D\u540C\u6B65\u6A21\u5F0F");
+      modal.contentEl.createEl("p", { text: `\u76EE\u524D\u7684\u540C\u6B65\u6A21\u5F0F\uFF1A${info.label}` });
+      modal.contentEl.createEl("p", { text: info.desc });
+      if (info.danger) {
+        const dangerEl = modal.contentEl.createEl("p", { text: info.danger });
+        dangerEl.style.color = "var(--text-error)";
+        dangerEl.style.fontWeight = "bold";
+      }
+      const buttonRow = modal.contentEl.createDiv();
+      buttonRow.style.display = "flex";
+      buttonRow.style.gap = "8px";
+      buttonRow.style.justifyContent = "flex-end";
+      buttonRow.style.marginTop = "12px";
+      let settled = false;
+      const finish = (result) => {
+        if (settled)
+          return;
+        settled = true;
+        modal.close();
+        resolve(result);
+      };
+      const cancelButton = buttonRow.createEl("button", { text: "\u53D6\u6D88" });
+      cancelButton.addEventListener("click", () => finish(false));
+      const confirmButton = buttonRow.createEl("button", { text: "\u78BA\u8A8D\u540C\u6B65", cls: "mod-cta" });
+      confirmButton.addEventListener("click", () => finish(true));
+      modal.onClose = () => {
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      };
+      modal.open();
+    });
+  }
+  async manualSync(options) {
     if (this.isCurrentlySyncing) {
       new import_obsidian7.Notice("\u540C\u6B65\u76EE\u524D\u6B63\u5728\u9032\u884C\u4E2D\uFF0C\u8ACB\u7A0D\u5019...");
       return;
+    }
+    if (this.settings.confirmSyncModeBeforeSync && !(options == null ? void 0 : options.skipConfirm)) {
+      const confirmed = await this.confirmSyncMode();
+      if (!confirmed)
+        return;
     }
     const enabled = this.settings.enabledProviders;
     if (this.settings.syncMode === "local-cleanup") {
@@ -4063,7 +4142,7 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     if (this.settings.syncInterval > 0) {
       this.registerInterval(
         window.setInterval(() => {
-          this.manualSync();
+          this.manualSync({ skipConfirm: true });
         }, this.settings.syncInterval * 60 * 1e3)
       );
     }
