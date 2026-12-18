@@ -39,6 +39,8 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
     const header = containerEl.createDiv({ cls: "sync-settings-header" });
 
     header.createEl("h2", { text: "同步備份" });
+    const versionBadge = header.createSpan({ cls: "sync-header-badge", text: `v${this.plugin.manifest.version}` });
+    versionBadge.style.cssText = "margin-left: 8px; opacity: 0.75;";
 
     const service = this.plugin.settings.activeProvider;
     const badge = header.createSpan({ cls: "sync-header-badge" });
@@ -76,6 +78,11 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
     const syncBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-primary", text: "立即同步" });
     syncBtn.addEventListener("click", () => {
       this.plugin.manualSync();
+    });
+
+    const stopBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "停止同步" });
+    stopBtn.addEventListener("click", () => {
+      this.plugin.stopSync();
     });
 
     const testBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "測試連線" });
