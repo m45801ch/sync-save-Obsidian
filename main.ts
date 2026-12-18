@@ -101,13 +101,16 @@ const DEFAULT_SETTINGS: SyncSaveSettings = {
 export default class SyncSavePlugin extends Plugin {
   settings: SyncSaveSettings;
   syncLog: SyncLogEntry[] = [];
+  lastSyncSummary: { time: number; provider: string; total: number; success: number; failed: number; trashed: number } | null = null;
+  settingsTab: SyncSaveSettingsTab | null = null;
   syncStatusBar: SyncStatusBar;
   private ribbonIcon: HTMLElement;
 
   async onload(): Promise<void> {
     await this.loadSettings();
 
-    this.addSettingTab(new SyncSaveSettingsTab(this.app, this));
+    this.settingsTab = new SyncSaveSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
 
     this.syncStatusBar = new SyncStatusBar(this.addStatusBarItem(), this);
 
@@ -755,8 +758,10 @@ export default class SyncSavePlugin extends Plugin {
         if (!summary) break;
         const prefix = providerName ? `[${providerName}] ` : "";
         const message = `同步資訊：${prefix}同步數量 ${summary.total}，成功 ${summary.success}，失敗 ${summary.failed}，丟入回收桶 ${summary.trashed}`;
+        this.lastSyncSummary = { time: Date.now(), provider: providerName, total: summary.total, success: summary.success, failed: summary.failed, trashed: summary.trashed };
         new Notice(message);
         this.log(message);
+        this.settingsTab?.refreshSyncHistory();
         break;
       }
     }
