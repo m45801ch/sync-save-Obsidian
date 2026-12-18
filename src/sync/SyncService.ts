@@ -170,9 +170,13 @@ export class SyncService {
 
       const plan = await this.createPlan();
       this.currentSummary.total = plan.actions.length;
+      const breakdown = plan.actions.reduce((counts, action) => {
+        counts[action.type] = (counts[action.type] ?? 0) + 1;
+        return counts;
+      }, {} as Record<string, number>);
       this.emit({
         type: "sync-progress",
-        message: `Planned ${plan.actions.length} sync actions`,
+        message: `模式 ${this.getSyncMode()}：計畫 ${plan.actions.length} 個動作（上傳 ${breakdown["upload"] ?? 0}、下載 ${breakdown["download"] ?? 0}、刪本機 ${breakdown["delete-local"] ?? 0}、雲端移垃圾桶 ${breakdown["move-remote-to-trash"] ?? 0}）`,
         progress: { current: 0, total: plan.actions.length },
       });
       const percentage = plan.comparableExistingPathCount === 0
