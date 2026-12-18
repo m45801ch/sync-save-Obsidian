@@ -175,6 +175,24 @@ export class SyncService {
   }
 
   async createPlan(): Promise<SyncPlan> {
+    // Guard against providers that allow duplicate names in one folder
+    // (Google Drive): trash extra same-path copies before planning so
+    // they are not downloaded as numbered duplicates.
+    if (this.provider.dedupeRemoteDuplicates) {
+      const cleaned = await this.provider.dedupeRemoteDuplicates();
+      for (const entry of cleaned) {
+        if (this.currentSummary) {
+          this.currentSummary.total += entry.trashed;
+          this.currentSummary.success += entry.trashed;
+          this.currentSummary.trashed += entry.trashed;
+        }
+        this.emit({
+          type: "sync-file",
+          message: `雲端同名重複已清理：${entry.path}（${entry.trashed} 份舊副本移至雲端垃圾桶，保留最新）`,
+          file: entry.path,
+        });
+      }
+    }
     const listedRemote = await this.provider.listFiles("");
     const listedManifest = listedRemote.find((file) => file.path === MANIFEST_PATH);
     const remote = listedRemote.filter((file) =>
