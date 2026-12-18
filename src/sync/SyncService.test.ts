@@ -552,7 +552,9 @@ describe("SyncService", () => {
 
     expect(provider.calls.some((call) => call.startsWith("upload:.sync-trash/"))).toBe(true);
     expect(provider.calls).not.toContain("delete:old.md");
-    expect(provider.calls).not.toContain("upload:.sync-manifest.json");
+    // Manifest is still saved: it is recomputed from local∩remote,
+    // so the failed file simply is not recorded as synced.
+    expect(provider.calls).toContain("upload:.sync-manifest.json");
     expect(events).toContainEqual(expect.objectContaining({
       type: "sync-error",
       message: expect.stringContaining("trash upload failed"),
