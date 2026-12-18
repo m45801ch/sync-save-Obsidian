@@ -4,6 +4,18 @@ import { CloudProvider, SyncFile } from "../sync/CloudProvider";
 const DEFAULT_GOOGLE_CLIENT_ID = "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
 const DEFAULT_GOOGLE_CLIENT_SECRET = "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";
 
+/**
+ * 解析 OAuth 憑證：自訂 ID/Secret 成對填寫時用自訂的，兩個都留空用內建預設；
+ * 只填一個回傳 null，避免拿自訂 ID 配預設 Secret 這種必然失敗的組合。
+ */
+export function resolveGoogleCredentials(clientId: string, clientSecret: string): { clientId: string; clientSecret: string } | null {
+  const id = (clientId || "").trim();
+  const secret = (clientSecret || "").trim();
+  if (!!id !== !!secret) return null;
+  if (id) return { clientId: id, clientSecret: secret };
+  return { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
+}
+
 interface GoogleDriveConfig {
   authType: string;
   accessToken: string;
@@ -124,13 +136,17 @@ export class GoogleDriveProvider extends CloudProvider {
   }
 
   private async exchangeCodeForToken(code: string, codeVerifier?: string): Promise<{ success: boolean; message: string }> {
+    const credentials = resolveGoogleCredentials(this.config.clientId, this.config.clientSecret);
+    if (!credentials) {
+      return { success: false, message: "Client ID 與 Client Secret 要一起填，或兩個都留空使用內建預設" };
+    }
     try {
       const url = "https://oauth2.googleapis.com/token";
       const params = new URLSearchParams();
       params.append("grant_type", "authorization_code");
       params.append("code", code);
-      params.append("client_id", this.config.clientId || DEFAULT_GOOGLE_CLIENT_ID);
-      params.append("client_secret", this.config.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET);
+      params.append("client_id", credentials.clientId);
+      params.append("client_secret", credentials.clientSecret);
       
       const verifier = codeVerifier || this.config.codeVerifier;
       if (verifier) {
@@ -171,14 +187,16 @@ export class GoogleDriveProvider extends CloudProvider {
 
   private async refreshOAuth2Token(): Promise<boolean> {
     if (!this.config.refreshToken) return false;
+    const credentials = resolveGoogleCredentials(this.config.clientId, this.config.clientSecret);
+    if (!credentials) return false;
 
     try {
       const url = "https://oauth2.googleapis.com/token";
       const params = new URLSearchParams();
       params.append("grant_type", "refresh_token");
       params.append("refresh_token", this.config.refreshToken);
-      params.append("client_id", this.config.clientId || DEFAULT_GOOGLE_CLIENT_ID);
-      params.append("client_secret", this.config.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET);
+      params.append("client_id", credentials.clientId);
+      params.append("client_secret", credentials.clientSecret);
 
       const resp = await requestUrl({
         url,
@@ -211,8 +229,8 @@ export class GoogleDriveProvider extends CloudProvider {
   }
 
   async authorizeWithCode(code: string, codeVerifier?: string): Promise<{ success: boolean; message: string }> {
-    if (!this.config.clientId && !DEFAULT_GOOGLE_CLIENT_ID) {
-      return { success: false, message: "請先輸入 Client ID" };
+    if (!resolveGoogleCredentials(this.config.clientId, this.config.clientSecret)) {
+      return { success: false, message: "Client ID 與 Client Secret 要一起填，或兩個都留空使用內建預設" };
     }
     return this.exchangeCodeForToken(code, codeVerifier);
   }
