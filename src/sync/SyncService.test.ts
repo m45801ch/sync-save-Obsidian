@@ -604,7 +604,7 @@ describe("SyncService", () => {
     expect(provider.calls).not.toContain("download:a.md");
   });
 
-  it("treats a legacy version 1 manifest as an empty baseline without importing remote-only files", async () => {
+  it("treats a legacy version 1 manifest as an empty baseline; mirror mode still trashes remote-only files", async () => {
     const legacy = manifestFile(1, { "remote.md": { mtime: 1, size: 6, hash: "old" } });
     const remote = { path: "remote.md", mtime: 2, size: 6, content: encoder.encode("remote").buffer };
     const vault = createVault({});
@@ -618,7 +618,7 @@ describe("SyncService", () => {
 
     const plan = await createService(vault, provider, { syncMode: "upload-delete" }).createPlan();
 
-    expect(plan.actions).toEqual([]);
+    expect(plan.actions).toMatchObject([{ type: "move-remote-to-trash", path: "remote.md" }]);
   });
 
   it("executes transfers before remote trash actions even when the plan is reversed", async () => {
