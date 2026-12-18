@@ -700,6 +700,27 @@ describe("SyncService", () => {
     expect(service.requestStop()).toBe(false);
   });
 
+  it("falls back when trashSystem silently leaves the file in place (Android)", async () => {
+    const vault = createVault({ "extra.md": "x", "keep.md": "k" });
+    // Simulate Android: trashSystem resolves but does not remove.
+    vault.adapter.trashSystem = async (path: string) => {
+      vault.calls.push(`trashSystem:${path}`);
+      return true;
+    };
+    const provider = createProvider({
+      listed: [{ path: "keep.md", mtime: 1, size: 1 }],
+      downloaded: [{ path: "keep.md", mtime: 1, size: 1, content: encoder.encode("k").buffer }],
+    });
+    const service = createService(vault, provider, { syncMode: "download-delete", largeChangeThreshold: 0 });
+
+    await service.sync();
+
+    expect(vault.calls).toContain("trashSystem:extra.md");
+    expect(vault.calls).toContain("trashLocal:extra.md");
+    expect(await vault.adapter.exists("extra.md")).toBe(false);
+    expect(await vault.adapter.exists("keep.md")).toBe(true);
+  });
+
   it("names manifests per device and recognises every manifest path", () => {
     expect(manifestPathForDevice("phone1")).toBe(".sync-manifest-phone1.json");
     expect(manifestPathForDevice("")).toBe(".sync-manifest.json");
