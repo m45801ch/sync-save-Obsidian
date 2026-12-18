@@ -2871,7 +2871,19 @@ var PROVIDER_ICONS = {
 var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
+    this.syncHistorySection = null;
     this.plugin = plugin;
+  }
+  /** Re-render only the sync history section (called after each sync). */
+  refreshSyncHistory() {
+    if (!this.syncHistorySection || !this.syncHistorySection.isConnected)
+      return;
+    const parent = this.syncHistorySection.parentElement;
+    if (!parent)
+      return;
+    const fresh = document.createElement("div");
+    parent.replaceChild(fresh, this.syncHistorySection);
+    this.renderSyncHistoryInto(fresh);
   }
   display() {
     const { containerEl } = this;
@@ -3805,10 +3817,27 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
     }, "\u7559\u7A7A\u4EE5\u505C\u7528\u52A0\u5BC6", "password");
   }
   renderSyncHistory() {
-    const { containerEl } = this;
-    const section = containerEl.createDiv({ cls: "sync-section" });
+    const section = this.containerEl.createDiv({ cls: "sync-section" });
+    this.renderSyncHistoryInto(section);
+  }
+  renderSyncHistoryInto(section) {
+    section.empty();
+    section.addClass("sync-section");
+    this.syncHistorySection = section;
     const title = section.createDiv({ cls: "sync-section-title" });
     title.setText("\u540C\u6B65\u8A18\u9304");
+    const last = this.plugin.lastSyncSummary;
+    const summaryCard = section.createDiv({ cls: "sync-card" });
+    if (last) {
+      const ok = last.failed === 0;
+      const head = summaryCard.createDiv({ cls: `sync-connection-status ${ok ? "success" : "error"}` });
+      head.setText(`${ok ? "\u2705" : "\u26A0\uFE0F"} \u6700\u65B0\u540C\u6B65 ${new Date(last.time).toLocaleString()}${last.provider ? `\uFF08${last.provider}\uFF09` : ""}\uFF1A${ok ? "\u6210\u529F" : "\u6709\u5931\u6557"}`);
+      const detail = summaryCard.createDiv({ cls: "sync-toggle-desc" });
+      detail.setText(`\u540C\u6B65\u6578\u91CF ${last.total}\uFF0C\u6210\u529F ${last.success}\uFF0C\u5931\u6557 ${last.failed}\uFF0C\u4E1F\u5165\u56DE\u6536\u6876 ${last.trashed}`);
+    } else {
+      const head = summaryCard.createDiv({ cls: "sync-connection-status loading" });
+      head.setText("\u672C\u6B21\u555F\u52D5\u5F8C\u5C1A\u672A\u540C\u6B65");
+    }
     const logText = () => this.plugin.syncLog.map((entry) => `${new Date(entry.timestamp).toLocaleString()} ${entry.message}`).join("\n");
     const actions = section.createDiv({ cls: "sync-log-actions" });
     const copyBtn = actions.createEl("button", { text: "\u8907\u88FD\u5168\u90E8\u8A18\u9304", cls: "sync-btn" });
@@ -3841,7 +3870,7 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
       });
       return;
     }
-    for (const entry of entries) {
+    for (const entry of [...entries].reverse()) {
       const row = logContainer.createDiv({ cls: `sync-log-entry${entry.type === "sync-error" ? " error" : entry.type === "sync-complete" ? " success" : ""}` });
       const time = row.createSpan({ cls: "sync-log-time" });
       time.setText(new Date(entry.timestamp).toLocaleTimeString());
@@ -3943,6 +3972,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
   constructor() {
     super(...arguments);
     this.syncLog = [];
+    this.lastSyncSummary = null;
+    this.settingsTab = null;
     this.isCurrentlySyncing = false;
     this.activeSyncService = null;
     this.stopRequestedByUser = false;
@@ -3951,7 +3982,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
   }
   async onload() {
     await this.loadSettings();
-    this.addSettingTab(new SyncSaveSettingsTab(this.app, this));
+    this.settingsTab = new SyncSaveSettingsTab(this.app, this);
+    this.addSettingTab(this.settingsTab);
     this.syncStatusBar = new SyncStatusBar(this.addStatusBarItem(), this);
     this.ribbonIcon = this.addRibbonIcon("sync", "\u540C\u6B65\u5099\u4EFD\uFF08\u540C\u6B65\u4E2D\u518D\u6309\u4E00\u6B21\u53EF\u505C\u6B62\uFF09", () => {
       if (this.isCurrentlySyncing)
@@ -4495,6 +4527,7 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     }
   }
   handleSyncEvent(event) {
+    var _a;
     const providerName = event.providerId ? event.providerId.toUpperCase() : "";
     switch (event.type) {
       case "sync-start":
@@ -4529,8 +4562,10 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           break;
         const prefix = providerName ? `[${providerName}] ` : "";
         const message = `\u540C\u6B65\u8CC7\u8A0A\uFF1A${prefix}\u540C\u6B65\u6578\u91CF ${summary.total}\uFF0C\u6210\u529F ${summary.success}\uFF0C\u5931\u6557 ${summary.failed}\uFF0C\u4E1F\u5165\u56DE\u6536\u6876 ${summary.trashed}`;
+        this.lastSyncSummary = { time: Date.now(), provider: providerName, total: summary.total, success: summary.success, failed: summary.failed, trashed: summary.trashed };
         new import_obsidian7.Notice(message);
         this.log(message);
+        (_a = this.settingsTab) == null ? void 0 : _a.refreshSyncHistory();
         break;
       }
     }
