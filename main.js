@@ -521,11 +521,7 @@ var SyncService = class {
     for (const path of duplicates) {
       this.throwIfStopRequested();
       try {
-        if (this.options.localDeleteDestination === "obsidian-trash") {
-          await this.vault.adapter.trashLocal(path);
-        } else {
-          await this.vault.adapter.trashSystem(path);
-        }
+        await this.deleteLocalFile(path);
         this.recordSuccess();
         if (this.currentSummary)
           this.currentSummary.trashed++;
@@ -535,6 +531,26 @@ var SyncService = class {
         this.emit({ type: "sync-error", message: `\u79FB\u52D5\u672C\u5730 public/ \u91CD\u8907\u6A94\u6848\u81F3\u56DE\u6536\u6876\u5931\u6557\uFF1A${path}\uFF08${error instanceof Error ? error.message : String(error)}\uFF09`, file: path });
       }
     }
+  }
+  /**
+   * Delete a local file, verifying it is actually gone. On Android,
+   * adapter.trashSystem() can resolve successfully without removing
+   * the file, so fall back to trashLocal and finally remove().
+   */
+  async deleteLocalFile(path) {
+    const adapter = this.vault.adapter;
+    const attempts = this.options.localDeleteDestination === "obsidian-trash" ? [() => adapter.trashLocal(path), () => adapter.remove(path)] : [() => adapter.trashSystem(path), () => adapter.trashLocal(path), () => adapter.remove(path)];
+    let lastError = null;
+    for (const attempt of attempts) {
+      try {
+        await attempt();
+      } catch (error) {
+        lastError = error;
+      }
+      if (!await adapter.exists(path))
+        return;
+    }
+    throw new Error(`\u672C\u6A5F\u6A94\u6848\u522A\u9664\u5931\u6557\uFF08\u4ECD\u5B58\u5728\uFF09\uFF1A${path}${lastError ? `\uFF08${lastError instanceof Error ? lastError.message : String(lastError)}\uFF09` : ""}`);
   }
   recordSuccess(actionType) {
     if (!this.currentSummary)
@@ -557,11 +573,7 @@ var SyncService = class {
       if (this.currentSummary)
         this.currentSummary.total++;
       try {
-        if (this.options.localDeleteDestination === "obsidian-trash") {
-          await this.vault.adapter.trashLocal(path);
-        } else {
-          await this.vault.adapter.trashSystem(path);
-        }
+        await this.deleteLocalFile(path);
         this.recordSuccess();
         if (this.currentSummary)
           this.currentSummary.trashed++;
@@ -625,11 +637,7 @@ var SyncService = class {
       await this.moveToTrash(action.path, remote.size);
       return;
     }
-    if (this.options.localDeleteDestination === "obsidian-trash") {
-      await this.vault.adapter.trashLocal(action.path);
-    } else {
-      await this.vault.adapter.trashSystem(action.path);
-    }
+    await this.deleteLocalFile(action.path);
   }
   requireLocal(path) {
     const file = this.plannedLocal.get(path);
@@ -3771,6 +3779,28 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
     const section = containerEl.createDiv({ cls: "sync-section" });
     const title = section.createDiv({ cls: "sync-section-title" });
     title.setText("\u540C\u6B65\u8A18\u9304");
+    const logText = () => this.plugin.syncLog.map((entry) => `${new Date(entry.timestamp).toLocaleString()} ${entry.message}`).join("\n");
+    const actions = section.createDiv({ cls: "sync-log-actions" });
+    const copyBtn = actions.createEl("button", { text: "\u8907\u88FD\u5168\u90E8\u8A18\u9304", cls: "sync-btn" });
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(logText());
+        new import_obsidian6.Notice("\u540C\u6B65\u8A18\u9304\u5DF2\u8907\u88FD");
+      } catch (e) {
+        new import_obsidian6.Notice("\u8907\u88FD\u5931\u6557\uFF0C\u8ACB\u6539\u7528\u532F\u51FA");
+      }
+    });
+    const exportBtn = actions.createEl("button", { text: "\u532F\u51FA\u8A18\u9304\u70BA\u7B46\u8A18", cls: "sync-btn" });
+    exportBtn.addEventListener("click", async () => {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const path = `\u540C\u6B65\u8A18\u9304-${stamp}.md`;
+      try {
+        await this.app.vault.create(path, "```\n" + logText() + "\n```\n");
+        new import_obsidian6.Notice(`\u5DF2\u532F\u51FA\uFF1A${path}`);
+      } catch (error) {
+        new import_obsidian6.Notice(`\u532F\u51FA\u5931\u6557\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
     const log = section.createDiv({ cls: "sync-card" });
     const logContainer = log.createDiv({ cls: "sync-log" });
     const entries = this.plugin.syncLog;
