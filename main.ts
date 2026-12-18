@@ -109,8 +109,9 @@ export default class SyncSavePlugin extends Plugin {
 
     this.syncStatusBar = new SyncStatusBar(this.addStatusBarItem(), this);
 
-    this.ribbonIcon = this.addRibbonIcon("sync", "同步備份", () => {
-      this.manualSync();
+    this.ribbonIcon = this.addRibbonIcon("sync", "同步備份（同步中再按一次可停止）", () => {
+      if (this.isCurrentlySyncing) this.stopSync();
+      else this.manualSync();
     });
     this.ribbonIcon.addClass("sync-ribbon-icon");
 
@@ -118,6 +119,12 @@ export default class SyncSavePlugin extends Plugin {
       id: "sync-now",
       name: "立即同步",
       callback: () => this.manualSync(),
+    });
+
+    this.addCommand({
+      id: "sync-stop",
+      name: "停止同步",
+      callback: () => this.stopSync(),
     });
 
     this.addCommand({
@@ -320,7 +327,21 @@ export default class SyncSavePlugin extends Plugin {
   }
 
   private isCurrentlySyncing = false;
+  private activeSyncService: SyncService | null = null;
+  private stopRequestedByUser = false;
   private pendingConflictCopyPaths: string[] | null = null;
+
+  stopSync(): void {
+    if (!this.isCurrentlySyncing || !this.activeSyncService) {
+      new Notice("同步備份：目前沒有進行中的同步");
+      return;
+    }
+    this.stopRequestedByUser = true;
+    if (this.activeSyncService.requestStop()) {
+      new Notice("同步備份：正在停止同步，目前檔案處理完即停，後續動作（包含刪除）不再執行");
+      this.log("使用者要求停止同步");
+    }
+  }
 
   private confirmSyncMode(): Promise<boolean> {
     const modeInfo: Record<string, { label: string; desc: string; danger?: string }> = {
@@ -404,6 +425,7 @@ export default class SyncSavePlugin extends Plugin {
     const enabled = this.settings.enabledProviders;
     if (this.settings.syncMode === "local-cleanup") {
       this.isCurrentlySyncing = true;
+      this.stopRequestedByUser = false;
       const encryption = new Encryption(this.settings.encryptionPassword);
       try {
         const syncService = new SyncService(this.app.vault, {
@@ -426,8 +448,10 @@ export default class SyncSavePlugin extends Plugin {
           message: `[LOCAL] ${event.message}`,
           providerId: "local",
         }));
+        this.activeSyncService = syncService;
         await syncService.sync();
       } finally {
+        this.activeSyncService = null;
         this.isCurrentlySyncing = false;
       }
       return;
@@ -438,6 +462,7 @@ export default class SyncSavePlugin extends Plugin {
     }
 
     this.isCurrentlySyncing = true;
+    this.stopRequestedByUser = false;
     const encryption = new Encryption(this.settings.encryptionPassword);
 
     try {
@@ -473,11 +498,15 @@ export default class SyncSavePlugin extends Plugin {
         });
 
         this.log(`開始同步雲端：${providerId.toUpperCase()}`);
+        this.activeSyncService = syncService;
         await syncService.sync();
+        this.activeSyncService = null;
+        if (this.stopRequestedByUser) break;
       }
     } catch (e) {
       this.log(`多雲端同步發生非預期錯誤: ${e}`);
     } finally {
+      this.activeSyncService = null;
       this.isCurrentlySyncing = false;
     }
   }
