@@ -106,13 +106,18 @@ export function buildSyncPlan(input: {
     const hasPrevious = Object.prototype.hasOwnProperty.call(input.manifestFiles, path);
     const previous = hasPrevious ? input.manifestFiles[path] : undefined;
 
+    // The *-delete modes are mirrors: the authoritative side wins
+    // completely, so extras on the other side are removed even when
+    // they were never in this device's manifest (e.g. uploaded by
+    // another device). The confirm dialog and the large-change
+    // threshold guard against accidental mass deletion.
     if (local && !remote) {
-      if (input.mode === "download-delete" && previous) add("delete-local", path, "remote deleted after last sync");
+      if (input.mode === "download-delete") add("delete-local", path, previous ? "remote deleted after last sync" : "mirror: not present on remote");
       else if (!downloadAuthoritative) add("upload", path, "local-only file");
       continue;
     }
     if (!local && remote) {
-      if (input.mode === "upload-delete" && previous) add("move-remote-to-trash", path, "local deleted after last sync");
+      if (input.mode === "upload-delete") add("move-remote-to-trash", path, previous ? "local deleted after last sync" : "mirror: not present locally");
       else if (!uploadAuthoritative) add("download", path, "remote-only file");
       continue;
     }
