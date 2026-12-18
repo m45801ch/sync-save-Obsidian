@@ -13,6 +13,20 @@ import { findPublicDuplicatePaths, isPublicPath } from "./PublicDuplicateCleanup
 import { findDuplicatePublicPaths } from "./LocalDatabaseCleanup";
 
 const MANIFEST_PATH = ".sync-manifest.json";
+// Each device keeps its own manifest (.sync-manifest-<deviceId>.json) so
+// delete detection ("in my last sync record but gone locally") is not
+// clobbered when another device syncs. The legacy shared manifest is
+// read once for migration and never written again.
+const MANIFEST_PATTERN = /^\.sync-manifest(-[A-Za-z0-9_-]+)?\.json$/;
+
+export function manifestPathForDevice(deviceId?: string): string {
+  const safe = (deviceId ?? "").replace(/[^A-Za-z0-9_-]/g, "");
+  return safe ? `.sync-manifest-${safe}.json` : MANIFEST_PATH;
+}
+
+export function isManifestPath(path: string): boolean {
+  return MANIFEST_PATTERN.test(path);
+}
 const TRASH_ROOT = ".sync-trash";
 const CONFLICT_COPY_PATTERN = /\.conflict-\d{4}-\d{2}-\d{2}T/;
 
@@ -55,6 +69,7 @@ export interface SyncOptions {
   localDeleteDestination?: "system-trash" | "obsidian-trash";
   largeChangeThreshold?: number;
   trashRetentionDays?: number;
+  deviceId?: string;
 }
 
 interface LocalFileSnapshot extends FileSnapshot {
@@ -219,9 +234,11 @@ export class SyncService {
       }
     }
     const listedRemote = await this.provider.listFiles("");
-    const listedManifest = listedRemote.find((file) => file.path === MANIFEST_PATH);
+    const ownManifestPath = manifestPathForDevice(this.options.deviceId);
+    const listedManifest = listedRemote.find((file) => file.path === ownManifestPath)
+      ?? listedRemote.find((file) => file.path === MANIFEST_PATH);
     const remote = listedRemote.filter((file) =>
-      file.path !== MANIFEST_PATH && !this.isTrashPath(file.path) && !this.shouldSkip(file.path),
+      !isManifestPath(file.path) && !this.isTrashPath(file.path) && !this.shouldSkip(file.path),
     );
     const local = await this.getLocalFiles();
     const manifest = await this.loadManifest(listedManifest);
@@ -387,7 +404,7 @@ export class SyncService {
     }
 
     const remote = (await this.provider.listFiles(""))
-      .filter((file) => file.path !== MANIFEST_PATH && !this.isTrashPath(file.path) && !this.shouldSkip(file.path));
+      .filter((file) => !isManifestPath(file.path) && !this.isTrashPath(file.path) && !this.shouldSkip(file.path));
     const remoteDuplicates = [...new Set(findPublicDuplicatePaths(
       [...localPaths, ...remote.map((file) => file.path)],
       this.publicCleanupCandidates,
@@ -496,7 +513,7 @@ export class SyncService {
   private async loadManifest(listedManifest?: FileSnapshot): Promise<SyncManifest | null> {
     if (!listedManifest) return null;
 
-    const raw = await this.downloadRemoteBodyVerified(MANIFEST_PATH, listedManifest.size);
+    const raw = await this.downloadRemoteBodyVerified(listedManifest.path, listedManifest.size);
     const data = await this.decryptOrThrow(raw.content);
     let parsed: any;
     try {
@@ -666,7 +683,7 @@ export class SyncService {
   private async saveManifest(): Promise<void> {
     const local = await this.getLocalFiles();
     const remote = (await this.provider.listFiles(""))
-      .filter((file) => file.path !== MANIFEST_PATH && !this.isTrashPath(file.path));
+      .filter((file) => !isManifestPath(file.path) && !this.isTrashPath(file.path));
     const remoteByPath = new Map(remote.map((file) => [file.path, file]));
     const files: SyncManifest["files"] = {};
 
@@ -689,7 +706,7 @@ export class SyncService {
       vaultName: this.options.vaultName,
     };
     const content = new TextEncoder().encode(JSON.stringify(manifest)).buffer;
-    await this.uploadContent(MANIFEST_PATH, content, manifest.timestamp);
+    await this.uploadContent(manifestPathForDevice(this.options.deviceId), content, manifest.timestamp);
   }
 
   startAutoSync(): void {
