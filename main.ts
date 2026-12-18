@@ -390,13 +390,13 @@ export default class SyncSavePlugin extends Plugin {
       },
       "upload-delete": {
         label: "增量推送帶刪除",
-        desc: "將本機新增或修改推送到雲端，並把本機已刪除的遠端檔案移入雲端垃圾桶。",
-        danger: "⚠️ 刪除會傳播：本機已刪除的檔案，雲端也會被移除。",
+        desc: "鏡像：雲端跟本機完全一致。",
+        danger: "⚠️ 本機沒有的雲端檔案一律移入雲端垃圾桶，包含其他裝置上傳的檔案。",
       },
       "download-delete": {
         label: "增量拉取帶刪除",
-        desc: "將雲端新增或修改拉取到本機，並把雲端已刪除的本機檔案移入選定的本機垃圾桶。",
-        danger: "⚠️ 刪除會傳播：雲端已刪除的檔案，本機也會被移除。",
+        desc: "鏡像：本機跟雲端完全一致。",
+        danger: "⚠️ 雲端沒有的本機檔案一律移入本機垃圾桶。",
       },
     };
     const info = modeInfo[this.settings.syncMode] || modeInfo["bidirectional"];
