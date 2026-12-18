@@ -1113,6 +1113,31 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
     const title = section.createDiv({ cls: "sync-section-title" });
     title.setText("同步記錄");
 
+    const logText = () => this.plugin.syncLog
+      .map((entry) => `${new Date(entry.timestamp).toLocaleString()} ${entry.message}`)
+      .join("\n");
+    const actions = section.createDiv({ cls: "sync-log-actions" });
+    const copyBtn = actions.createEl("button", { text: "複製全部記錄", cls: "sync-btn" });
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(logText());
+        new Notice("同步記錄已複製");
+      } catch {
+        new Notice("複製失敗，請改用匯出");
+      }
+    });
+    const exportBtn = actions.createEl("button", { text: "匯出記錄為筆記", cls: "sync-btn" });
+    exportBtn.addEventListener("click", async () => {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const path = `同步記錄-${stamp}.md`;
+      try {
+        await this.app.vault.create(path, "```\n" + logText() + "\n```\n");
+        new Notice(`已匯出：${path}`);
+      } catch (error) {
+        new Notice(`匯出失敗：${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+
     const log = section.createDiv({ cls: "sync-card" });
     const logContainer = log.createDiv({ cls: "sync-log" });
 
