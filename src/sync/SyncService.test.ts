@@ -2,7 +2,7 @@ import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { CloudProvider, SyncFile } from "./CloudProvider";
 import { Encryption } from "./Encryption";
-import { SyncEvent, SyncOptions, SyncService } from "./SyncService";
+import { isManifestPath, manifestPathForDevice, SyncEvent, SyncOptions, SyncService } from "./SyncService";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -696,5 +696,60 @@ describe("SyncService", () => {
     const provider = createProvider({ listed: [], downloaded: [] });
     const service = createService(vault, provider);
     expect(service.requestStop()).toBe(false);
+  });
+
+  it("names manifests per device and recognises every manifest path", () => {
+    expect(manifestPathForDevice("phone1")).toBe(".sync-manifest-phone1.json");
+    expect(manifestPathForDevice("")).toBe(".sync-manifest.json");
+    expect(manifestPathForDevice(undefined)).toBe(".sync-manifest.json");
+    expect(manifestPathForDevice("a/b c")).toBe(".sync-manifest-abc.json");
+    expect(isManifestPath(".sync-manifest.json")).toBe(true);
+    expect(isManifestPath(".sync-manifest-phone1.json")).toBe(true);
+    expect(isManifestPath("notes/.sync-manifest.json")).toBe(false);
+    expect(isManifestPath("a.md")).toBe(false);
+  });
+
+  it("writes only its own device manifest and ignores other devices' manifests", async () => {
+    const otherManifest = { ...manifestFile(2, {}), path: ".sync-manifest-phone1.json" };
+    const vault = createVault({ "a.md": "a" });
+    const provider = createProvider({
+      listed: [
+        { path: otherManifest.path, mtime: otherManifest.mtime, size: otherManifest.size },
+        { path: "a.md", mtime: 1, size: 1 },
+      ],
+      downloaded: [otherManifest, { path: "a.md", mtime: 1, size: 1, content: encoder.encode("a").buffer }],
+    });
+    const service = createService(vault, provider, { deviceId: "pc1" });
+
+    await service.sync();
+
+    expect(provider.calls).toContain("upload:.sync-manifest-pc1.json");
+    expect(provider.calls).not.toContain("upload:.sync-manifest.json");
+    expect(provider.calls).not.toContain("upload:.sync-manifest-phone1.json");
+    expect(provider.calls).not.toContain("download:.sync-manifest-phone1.json");
+    expect(provider.calls).not.toContain("delete:.sync-manifest-phone1.json");
+  });
+
+  it("reads the legacy shared manifest once when the device has none yet", async () => {
+    const manifest = manifestFile(2, {
+      "gone.md": { localMtime: 1, remoteMtime: 1, size: 4, hash: "gone" },
+    });
+    const vault = createVault({});
+    const provider = createProvider({
+      listed: [
+        { path: manifest.path, mtime: manifest.mtime, size: manifest.size },
+        { path: "gone.md", mtime: 1, size: 4 },
+      ],
+      downloaded: [manifest, { path: "gone.md", mtime: 1, size: 4, content: encoder.encode("gone").buffer }],
+    });
+    const service = createService(vault, provider, { syncMode: "upload-delete", deviceId: "pc1", largeChangeThreshold: 0 });
+
+    await service.sync();
+
+    // Legacy record still drives delete detection during migration...
+    expect(provider.calls.some((call) => call.startsWith("upload:.sync-trash/") && call.endsWith("/gone.md"))).toBe(true);
+    // ...but the new record is written to the device manifest only.
+    expect(provider.calls).toContain("upload:.sync-manifest-pc1.json");
+    expect(provider.calls).not.toContain("upload:.sync-manifest.json");
   });
 });
