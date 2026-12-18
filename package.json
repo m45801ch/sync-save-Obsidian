@@ -1,6 +1,6 @@
 {
   "name": "sync-save",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "Sync Save - Beautiful Obsidian sync plugin",
   "main": "main.js",
   "scripts": {
