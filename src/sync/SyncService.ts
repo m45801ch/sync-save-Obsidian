@@ -320,14 +320,20 @@ export class SyncService {
       .map(({ action }) => action);
 
     let current = 0;
+    const failures: string[] = [];
     for (const action of actions) {
       this.throwIfStopRequested();
       try {
         await this.executeAction(action);
         this.recordSuccess(action.type);
       } catch (error) {
+        // One bad file (e.g. a name too long for this device's
+        // filesystem) must not abort the whole sync: record it,
+        // keep going, and report every failure at the end.
         this.recordFailure();
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(`${action.path}（${message}）`);
+        this.emit({ type: "sync-error", message: `同步失敗：${action.path}（${message}）`, file: action.path });
       }
       current++;
       this.emit({
@@ -340,6 +346,9 @@ export class SyncService {
 
     await this.cleanupPublicDuplicates();
     await this.saveManifest();
+    if (failures.length > 0) {
+      throw new Error(`有 ${failures.length} 個檔案同步失敗：${failures.slice(0, 3).join("；")}${failures.length > 3 ? "…" : ""}`);
+    }
   }
 
   private isPublicCleanupMode(): boolean {
@@ -579,7 +588,8 @@ export class SyncService {
 
   private async writeVerifiedToPath(path: string, data: ArrayBuffer): Promise<void> {
     await this.ensureParentFolder(path);
-    const tempPath = `${path}.sync-save-tmp-${Date.now()}`;
+    const slash = path.lastIndexOf("/");
+    const tempPath = `${slash >= 0 ? path.slice(0, slash + 1) : ""}.sync-save-tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       await this.vault.createBinary(tempPath, data);
       const tempStat = await this.vault.adapter.stat(tempPath);
