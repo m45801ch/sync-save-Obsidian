@@ -666,4 +666,35 @@ describe("SyncService", () => {
 
     expect(vault.calls).toContain("trashLocal:gone.md");
   });
+
+  it("stops executing further actions after requestStop", async () => {
+    const vault = createVault({ "a.md": "a", "b.md": "b", "c.md": "c" });
+    const provider = createProvider({ listed: [], downloaded: [] });
+    const service = createService(vault, provider);
+    const plan = await service.createPlan();
+    expect(plan.actions.length).toBe(3);
+
+    // Simulate the user pressing stop while the first upload runs.
+    const originalUpload = provider.uploadFile.bind(provider);
+    let uploads = 0;
+    provider.uploadFile = async (path: string, content: ArrayBuffer, mtime: number) => {
+      uploads++;
+      (service as any).isSyncing = true;
+      expect(service.requestStop()).toBe(true);
+      return originalUpload(path, content, mtime);
+    };
+
+    await expect(service.executePlan(plan)).rejects.toThrow("同步已被使用者停止");
+    expect(uploads).toBe(1);
+    expect(provider.calls.filter((call) => call.startsWith("upload:"))).toHaveLength(1);
+    // Manifest must not be saved after a stopped sync.
+    expect(provider.calls).not.toContain("upload:.sync-manifest.json");
+  });
+
+  it("requestStop returns false when no sync is running", () => {
+    const vault = createVault({});
+    const provider = createProvider({ listed: [], downloaded: [] });
+    const service = createService(vault, provider);
+    expect(service.requestStop()).toBe(false);
+  });
 });
