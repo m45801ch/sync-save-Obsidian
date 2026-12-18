@@ -368,11 +368,7 @@ export class SyncService {
     for (const path of duplicates) {
       this.throwIfStopRequested();
       try {
-        if (this.options.localDeleteDestination === "obsidian-trash") {
-          await this.vault.adapter.trashLocal(path);
-        } else {
-          await this.vault.adapter.trashSystem(path);
-        }
+        await this.deleteLocalFile(path);
         this.recordSuccess();
         if (this.currentSummary) this.currentSummary.trashed++;
         this.emit({ type: "sync-file", message: `本地重複 public/ 檔案已移至回收桶：${path}`, file: path });
@@ -381,6 +377,28 @@ export class SyncService {
         this.emit({ type: "sync-error", message: `移動本地 public/ 重複檔案至回收桶失敗：${path}（${error instanceof Error ? error.message : String(error)}）`, file: path });
       }
     }
+  }
+
+  /**
+   * Delete a local file, verifying it is actually gone. On Android,
+   * adapter.trashSystem() can resolve successfully without removing
+   * the file, so fall back to trashLocal and finally remove().
+   */
+  private async deleteLocalFile(path: string): Promise<void> {
+    const adapter = this.vault.adapter;
+    const attempts: Array<() => Promise<void>> = this.options.localDeleteDestination === "obsidian-trash"
+      ? [() => adapter.trashLocal(path), () => adapter.remove(path)]
+      : [() => adapter.trashSystem(path), () => adapter.trashLocal(path), () => adapter.remove(path)];
+    let lastError: unknown = null;
+    for (const attempt of attempts) {
+      try {
+        await attempt();
+      } catch (error) {
+        lastError = error;
+      }
+      if (!await adapter.exists(path)) return;
+    }
+    throw new Error(`本機檔案刪除失敗（仍存在）：${path}${lastError ? `（${lastError instanceof Error ? lastError.message : String(lastError)}）` : ""}`);
   }
 
   private recordSuccess(actionType?: SyncAction["type"]): void {
@@ -402,11 +420,7 @@ export class SyncService {
       this.throwIfStopRequested();
       if (this.currentSummary) this.currentSummary.total++;
       try {
-        if (this.options.localDeleteDestination === "obsidian-trash") {
-          await this.vault.adapter.trashLocal(path);
-        } else {
-          await this.vault.adapter.trashSystem(path);
-        }
+        await this.deleteLocalFile(path);
         this.recordSuccess();
         if (this.currentSummary) this.currentSummary.trashed++;
         this.emit({ type: "sync-file", message: `同名 public/ 檔案已移至回收桶：${path}`, file: path });
@@ -472,11 +486,7 @@ export class SyncService {
       return;
     }
 
-    if (this.options.localDeleteDestination === "obsidian-trash") {
-      await this.vault.adapter.trashLocal(action.path);
-    } else {
-      await this.vault.adapter.trashSystem(action.path);
-    }
+    await this.deleteLocalFile(action.path);
   }
 
   private requireLocal(path: string): LocalFileSnapshot {
