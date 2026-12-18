@@ -386,7 +386,7 @@ export class SyncService {
    */
   private async deleteLocalFile(path: string): Promise<void> {
     const adapter = this.vault.adapter;
-    const attempts: Array<() => Promise<void>> = this.options.localDeleteDestination === "obsidian-trash"
+    const attempts: Array<() => Promise<unknown>> = this.options.localDeleteDestination === "obsidian-trash"
       ? [() => adapter.trashLocal(path), () => adapter.remove(path)]
       : [() => adapter.trashSystem(path), () => adapter.trashLocal(path), () => adapter.remove(path)];
     let lastError: unknown = null;
