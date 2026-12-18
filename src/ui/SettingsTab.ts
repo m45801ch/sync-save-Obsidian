@@ -658,12 +658,28 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
   private renderGoogleDriveSettings(container: HTMLElement): void {
     const s = this.plugin.settings.googledrive;
 
+    // 自訂 OAuth 憑證（選填）：兩個都留空使用內建預設，填了就用自己的
+    this.inputField(container, "自訂 Client ID（選填，留空使用內建預設）", s.clientId, (v) => {
+      s.clientId = v.trim();
+      this.plugin.saveSettings();
+    }, "xxxxxxxxxxxx.apps.googleusercontent.com");
+    this.inputField(container, "自訂 Client Secret（選填，與 Client ID 成對填寫）", s.clientSecret, (v) => {
+      s.clientSecret = v.trim();
+      this.plugin.saveSettings();
+    }, "GOCSPX-...", "password");
+
     // 產生授權連結按鈕
     const authLinkBtnGroup = container.createDiv();
     authLinkBtnGroup.style.cssText = "margin: 8px 0; display: flex; gap: 8px;";
     const genLinkBtn = authLinkBtnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "1. 產生授權連結" });
     genLinkBtn.addEventListener("click", async () => {
-      const clientId = "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
+      const customId = s.clientId.trim();
+      const customSecret = s.clientSecret.trim();
+      if (!!customId !== !!customSecret) {
+        new Notice("Client ID 與 Client Secret 要一起填，或兩個都留空使用內建預設");
+        return;
+      }
+      const clientId = customId || "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
       const verifier = generateCodeVerifier();
       this.plugin.settings.googledrive.codeVerifier = verifier;
       await this.plugin.saveSettings();
