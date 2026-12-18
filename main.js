@@ -264,6 +264,7 @@ var CONFLICT_COPY_PATTERN = /\.conflict-\d{4}-\d{2}-\d{2}T/;
 var SyncService = class {
   constructor(vault, options) {
     this.isSyncing = false;
+    this.stopRequested = false;
     this.listeners = [];
     this.lastSyncTime = 0;
     this.syncTimer = null;
@@ -290,6 +291,26 @@ var SyncService = class {
   isActive() {
     return this.isSyncing;
   }
+  /**
+   * Ask a running sync to stop. The file currently being transferred
+   * finishes first; no further actions (including deletions) run, and
+   * the manifest is not saved, so the next sync re-plans from scratch.
+   * Returns false when no sync is running.
+   */
+  requestStop() {
+    if (!this.isSyncing)
+      return false;
+    this.stopRequested = true;
+    return true;
+  }
+  isStopRequested() {
+    return this.stopRequested;
+  }
+  throwIfStopRequested() {
+    if (this.stopRequested) {
+      throw new Error("\u540C\u6B65\u5DF2\u88AB\u4F7F\u7528\u8005\u505C\u6B62\uFF08\u5DF2\u5B8C\u6210\u7684\u6A94\u6848\u4FDD\u7559\uFF0C\u672A\u57F7\u884C\u7684\u52D5\u4F5C\u5DF2\u53D6\u6D88\uFF09");
+    }
+  }
   getLastSyncTime() {
     return this.lastSyncTime;
   }
@@ -299,6 +320,7 @@ var SyncService = class {
       return;
     }
     this.isSyncing = true;
+    this.stopRequested = false;
     this.currentSummary = { total: 0, success: 0, failed: 0, trashed: 0 };
     this.emit({ type: "sync-start", message: "Starting sync..." });
     let providerConnected = false;
@@ -335,6 +357,7 @@ var SyncService = class {
         });
         return;
       }
+      this.throwIfStopRequested();
       await this.executePlan(plan);
       if (this.getSyncMode() === "upload-delete")
         await this.cleanupTrash();
@@ -446,6 +469,7 @@ var SyncService = class {
     const actions = plan.actions.map((action, index) => ({ action, index })).sort((left, right) => order[left.action.type] - order[right.action.type] || left.index - right.index).map(({ action }) => action);
     let current = 0;
     for (const action of actions) {
+      this.throwIfStopRequested();
       try {
         await this.executeAction(action);
         this.recordSuccess(action.type);
@@ -474,6 +498,7 @@ var SyncService = class {
       this.currentSummary.total = paths.length;
     const duplicates = findDuplicatePublicPaths(paths);
     for (const path of duplicates) {
+      this.throwIfStopRequested();
       try {
         if (this.options.localDeleteDestination === "obsidian-trash") {
           await this.vault.adapter.trashLocal(path);
@@ -507,6 +532,7 @@ var SyncService = class {
     const localPaths = this.vault.getFiles().map((file) => file.path);
     const localDuplicates = findPublicDuplicatePaths(localPaths, this.publicCleanupCandidates);
     for (const path of localDuplicates) {
+      this.throwIfStopRequested();
       if (this.currentSummary)
         this.currentSummary.total++;
       try {
@@ -2817,6 +2843,8 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
     const { containerEl } = this;
     const header = containerEl.createDiv({ cls: "sync-settings-header" });
     header.createEl("h2", { text: "\u540C\u6B65\u5099\u4EFD" });
+    const versionBadge = header.createSpan({ cls: "sync-header-badge", text: `v${this.plugin.manifest.version}` });
+    versionBadge.style.cssText = "margin-left: 8px; opacity: 0.75;";
     const service = this.plugin.settings.activeProvider;
     const badge = header.createSpan({ cls: "sync-header-badge" });
     let isConfiguredAndEnabled = false;
@@ -2848,6 +2876,10 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
     const syncBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-primary", text: "\u7ACB\u5373\u540C\u6B65" });
     syncBtn.addEventListener("click", () => {
       this.plugin.manualSync();
+    });
+    const stopBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "\u505C\u6B62\u540C\u6B65" });
+    stopBtn.addEventListener("click", () => {
+      this.plugin.stopSync();
     });
     const testBtn = btnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "\u6E2C\u8A66\u9023\u7DDA" });
     testBtn.addEventListener("click", () => {
@@ -3829,6 +3861,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     super(...arguments);
     this.syncLog = [];
     this.isCurrentlySyncing = false;
+    this.activeSyncService = null;
+    this.stopRequestedByUser = false;
     this.pendingConflictCopyPaths = null;
     this.trashCleanupTimer = null;
   }
@@ -3836,14 +3870,22 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     await this.loadSettings();
     this.addSettingTab(new SyncSaveSettingsTab(this.app, this));
     this.syncStatusBar = new SyncStatusBar(this.addStatusBarItem(), this);
-    this.ribbonIcon = this.addRibbonIcon("sync", "\u540C\u6B65\u5099\u4EFD", () => {
-      this.manualSync();
+    this.ribbonIcon = this.addRibbonIcon("sync", "\u540C\u6B65\u5099\u4EFD\uFF08\u540C\u6B65\u4E2D\u518D\u6309\u4E00\u6B21\u53EF\u505C\u6B62\uFF09", () => {
+      if (this.isCurrentlySyncing)
+        this.stopSync();
+      else
+        this.manualSync();
     });
     this.ribbonIcon.addClass("sync-ribbon-icon");
     this.addCommand({
       id: "sync-now",
       name: "\u7ACB\u5373\u540C\u6B65",
       callback: () => this.manualSync()
+    });
+    this.addCommand({
+      id: "sync-stop",
+      name: "\u505C\u6B62\u540C\u6B65",
+      callback: () => this.stopSync()
     });
     this.addCommand({
       id: "sync-open-settings",
@@ -4018,6 +4060,17 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
         return null;
     }
   }
+  stopSync() {
+    if (!this.isCurrentlySyncing || !this.activeSyncService) {
+      new import_obsidian7.Notice("\u540C\u6B65\u5099\u4EFD\uFF1A\u76EE\u524D\u6C92\u6709\u9032\u884C\u4E2D\u7684\u540C\u6B65");
+      return;
+    }
+    this.stopRequestedByUser = true;
+    if (this.activeSyncService.requestStop()) {
+      new import_obsidian7.Notice("\u540C\u6B65\u5099\u4EFD\uFF1A\u6B63\u5728\u505C\u6B62\u540C\u6B65\uFF0C\u76EE\u524D\u6A94\u6848\u8655\u7406\u5B8C\u5373\u505C\uFF0C\u5F8C\u7E8C\u52D5\u4F5C\uFF08\u5305\u542B\u522A\u9664\uFF09\u4E0D\u518D\u57F7\u884C");
+      this.log("\u4F7F\u7528\u8005\u8981\u6C42\u505C\u6B62\u540C\u6B65");
+    }
+  }
   confirmSyncMode() {
     const modeInfo = {
       "bidirectional": {
@@ -4099,6 +4152,7 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
     const enabled = this.settings.enabledProviders;
     if (this.settings.syncMode === "local-cleanup") {
       this.isCurrentlySyncing = true;
+      this.stopRequestedByUser = false;
       const encryption2 = new Encryption(this.settings.encryptionPassword);
       try {
         const syncService = new SyncService(this.app.vault, {
@@ -4121,8 +4175,10 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           message: `[LOCAL] ${event.message}`,
           providerId: "local"
         }));
+        this.activeSyncService = syncService;
         await syncService.sync();
       } finally {
+        this.activeSyncService = null;
         this.isCurrentlySyncing = false;
       }
       return;
@@ -4132,6 +4188,7 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
       return;
     }
     this.isCurrentlySyncing = true;
+    this.stopRequestedByUser = false;
     const encryption = new Encryption(this.settings.encryptionPassword);
     try {
       for (const providerId of enabled) {
@@ -4162,11 +4219,16 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           this.handleSyncEvent(modifiedEvent);
         });
         this.log(`\u958B\u59CB\u540C\u6B65\u96F2\u7AEF\uFF1A${providerId.toUpperCase()}`);
+        this.activeSyncService = syncService;
         await syncService.sync();
+        this.activeSyncService = null;
+        if (this.stopRequestedByUser)
+          break;
       }
     } catch (e) {
       this.log(`\u591A\u96F2\u7AEF\u540C\u6B65\u767C\u751F\u975E\u9810\u671F\u932F\u8AA4: ${e}`);
     } finally {
+      this.activeSyncService = null;
       this.isCurrentlySyncing = false;
     }
   }
