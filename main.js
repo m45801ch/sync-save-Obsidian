@@ -259,6 +259,14 @@ function findDuplicatePublicPaths(paths) {
 
 // src/sync/SyncService.ts
 var MANIFEST_PATH = ".sync-manifest.json";
+var MANIFEST_PATTERN = /^\.sync-manifest(-[A-Za-z0-9_-]+)?\.json$/;
+function manifestPathForDevice(deviceId) {
+  const safe = (deviceId != null ? deviceId : "").replace(/[^A-Za-z0-9_-]/g, "");
+  return safe ? `.sync-manifest-${safe}.json` : MANIFEST_PATH;
+}
+function isManifestPath(path) {
+  return MANIFEST_PATTERN.test(path);
+}
 var TRASH_ROOT = ".sync-trash";
 var CONFLICT_COPY_PATTERN = /\.conflict-\d{4}-\d{2}-\d{2}T/;
 var SyncService = class {
@@ -381,7 +389,7 @@ var SyncService = class {
     }
   }
   async createPlan() {
-    var _a, _b;
+    var _a, _b, _c;
     if (this.provider.dedupeRemoteDuplicates) {
       const cleaned = await this.provider.dedupeRemoteDuplicates();
       for (const entry of cleaned) {
@@ -398,13 +406,14 @@ var SyncService = class {
       }
     }
     const listedRemote = await this.provider.listFiles("");
-    const listedManifest = listedRemote.find((file) => file.path === MANIFEST_PATH);
+    const ownManifestPath = manifestPathForDevice(this.options.deviceId);
+    const listedManifest = (_a = listedRemote.find((file) => file.path === ownManifestPath)) != null ? _a : listedRemote.find((file) => file.path === MANIFEST_PATH);
     const remote = listedRemote.filter(
-      (file) => file.path !== MANIFEST_PATH && !this.isTrashPath(file.path) && !this.shouldSkip(file.path)
+      (file) => !isManifestPath(file.path) && !this.isTrashPath(file.path) && !this.shouldSkip(file.path)
     );
     const local = await this.getLocalFiles();
     const manifest = await this.loadManifest(listedManifest);
-    const manifestFiles = (_a = manifest == null ? void 0 : manifest.files) != null ? _a : {};
+    const manifestFiles = (_b = manifest == null ? void 0 : manifest.files) != null ? _b : {};
     const localByPath = new Map(local.map((file) => [file.path, file]));
     const remoteByPath = new Map(remote.map((file) => [file.path, file]));
     this.publicCleanupCandidates = this.isPublicCleanupMode() ? /* @__PURE__ */ new Set([
@@ -426,7 +435,7 @@ var SyncService = class {
       const snapshot = { ...file };
       if (localByPath.has(file.path)) {
         const previous = manifestFiles[file.path];
-        if (previous && previous.remoteMtime === file.mtime && ((_b = previous.remoteSize) != null ? _b : previous.size) === file.size) {
+        if (previous && previous.remoteMtime === file.mtime && ((_c = previous.remoteSize) != null ? _c : previous.size) === file.size) {
           snapshot.hash = previous.hash;
         } else {
           const downloaded = await this.downloadRemoteBodyVerified(file.path, file.size);
@@ -550,7 +559,7 @@ var SyncService = class {
         this.emit({ type: "sync-error", message: `\u79FB\u52D5 public/ \u540C\u540D\u6A94\u6848\u81F3\u56DE\u6536\u6876\u5931\u6557\uFF1A${path}\uFF08${error instanceof Error ? error.message : String(error)}\uFF09`, file: path });
       }
     }
-    const remote = (await this.provider.listFiles("")).filter((file) => file.path !== MANIFEST_PATH && !this.isTrashPath(file.path) && !this.shouldSkip(file.path));
+    const remote = (await this.provider.listFiles("")).filter((file) => !isManifestPath(file.path) && !this.isTrashPath(file.path) && !this.shouldSkip(file.path));
     const remoteDuplicates = [...new Set(findPublicDuplicatePaths(
       [...localPaths, ...remote.map((file) => file.path)],
       this.publicCleanupCandidates
@@ -660,7 +669,7 @@ var SyncService = class {
   async loadManifest(listedManifest) {
     if (!listedManifest)
       return null;
-    const raw = await this.downloadRemoteBodyVerified(MANIFEST_PATH, listedManifest.size);
+    const raw = await this.downloadRemoteBodyVerified(listedManifest.path, listedManifest.size);
     const data = await this.decryptOrThrow(raw.content);
     let parsed;
     try {
@@ -811,7 +820,7 @@ var SyncService = class {
   }
   async saveManifest() {
     const local = await this.getLocalFiles();
-    const remote = (await this.provider.listFiles("")).filter((file) => file.path !== MANIFEST_PATH && !this.isTrashPath(file.path));
+    const remote = (await this.provider.listFiles("")).filter((file) => !isManifestPath(file.path) && !this.isTrashPath(file.path));
     const remoteByPath = new Map(remote.map((file) => [file.path, file]));
     const files = {};
     for (const localFile of local) {
@@ -833,7 +842,7 @@ var SyncService = class {
       vaultName: this.options.vaultName
     };
     const content = new TextEncoder().encode(JSON.stringify(manifest)).buffer;
-    await this.uploadContent(MANIFEST_PATH, content, manifest.timestamp);
+    await this.uploadContent(manifestPathForDevice(this.options.deviceId), content, manifest.timestamp);
   }
   startAutoSync() {
     if (this.options.syncInterval <= 0)
@@ -3854,7 +3863,8 @@ var DEFAULT_SETTINGS = {
   trashCleanupIntervalHours: 24,
   showLastSyncInStatusBar: true,
   lastSuccessSyncTime: 0,
-  remoteBaseDir: ""
+  remoteBaseDir: "",
+  deviceId: ""
 };
 var SyncSavePlugin = class extends import_obsidian7.Plugin {
   constructor() {
@@ -4071,6 +4081,29 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
       this.log("\u4F7F\u7528\u8005\u8981\u6C42\u505C\u6B62\u540C\u6B65");
     }
   }
+  /**
+   * Stable per-device ID used to name this device's sync manifest.
+   * Stored in localStorage (never synced) so copying the vault or its
+   * settings to another device does not clone the identity; the
+   * settings copy is only a fallback where localStorage is unavailable.
+   */
+  getDeviceId() {
+    const key = "sync-save-device-id";
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored)
+        return stored;
+      const generated = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(key, generated);
+      return generated;
+    } catch (e) {
+      if (!this.settings.deviceId) {
+        this.settings.deviceId = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        void this.saveSettings();
+      }
+      return this.settings.deviceId;
+    }
+  }
   confirmSyncMode() {
     const modeInfo = {
       "bidirectional": {
@@ -4168,7 +4201,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           syncMode: "local-cleanup",
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
-          trashRetentionDays: this.settings.trashRetentionDays
+          trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId()
         });
         syncService.on((event) => this.handleSyncEvent({
           ...event,
@@ -4208,7 +4242,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           syncMode: this.settings.syncMode,
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
-          trashRetentionDays: this.settings.trashRetentionDays
+          trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId()
         });
         syncService.on((event) => {
           const modifiedEvent = {
@@ -4298,7 +4333,8 @@ var SyncSavePlugin = class extends import_obsidian7.Plugin {
           syncMode: this.settings.syncMode,
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
-          trashRetentionDays: this.settings.trashRetentionDays
+          trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId()
         });
         syncService.on((event) => {
           const modifiedEvent = {
