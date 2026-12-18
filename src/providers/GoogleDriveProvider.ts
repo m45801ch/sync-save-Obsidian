@@ -263,10 +263,10 @@ export class GoogleDriveProvider extends CloudProvider {
     return this.connected;
   }
 
-  async listFiles(prefix: string): Promise<{ path: string; mtime: number; size: number }[]> {
+  private async listRawFiles(): Promise<{ id: string; path: string; mtime: number; size: number }[]> {
     if (!this.rootFolderId) return [];
 
-    const allFiles: { path: string; mtime: number; size: number }[] = [];
+    const allFiles: { id: string; path: string; mtime: number; size: number }[] = [];
     const folders = [{ id: this.rootFolderId, path: "" }];
 
     while (folders.length > 0) {
@@ -288,6 +288,7 @@ export class GoogleDriveProvider extends CloudProvider {
             folders.push({ id: item.id, path });
           } else {
             allFiles.push({
+              id: item.id,
               path,
               mtime: Date.parse(item.modifiedTime),
               size: Number(item.size || 0),
@@ -300,6 +301,46 @@ export class GoogleDriveProvider extends CloudProvider {
     }
 
     return allFiles;
+  }
+
+  async listFiles(prefix: string): Promise<{ path: string; mtime: number; size: number }[]> {
+    const files = await this.listRawFiles();
+    return files.map(({ path, mtime, size }) => ({ path, mtime, size }));
+  }
+
+  /**
+   * Google Drive allows several files with the same name in one folder.
+   * The sync planner keys files by path, so extra copies would otherwise
+   * be downloaded as numbered duplicates ("name 1.md"). Before planning,
+   * keep the newest copy of each path (largest wins ties) and move the
+   * rest to the Drive trash, where they stay recoverable for 30 days.
+   */
+  async dedupeRemoteDuplicates(): Promise<{ path: string; trashed: number }[]> {
+    const files = await this.listRawFiles();
+    const byPath = new Map<string, typeof files>();
+    for (const file of files) {
+      const group = byPath.get(file.path);
+      if (group) group.push(file);
+      else byPath.set(file.path, [file]);
+    }
+
+    const cleaned: { path: string; trashed: number }[] = [];
+    const failures: string[] = [];
+    for (const [path, group] of byPath) {
+      if (group.length < 2) continue;
+      const sorted = [...group].sort((a, b) => b.mtime - a.mtime || b.size - a.size);
+      let trashed = 0;
+      for (const extra of sorted.slice(1)) {
+        const resp = await this.request("PATCH", `${this.apiBase}/files/${extra.id}`, { trashed: true });
+        if (resp.ok) trashed++;
+        else failures.push(path);
+      }
+      if (trashed > 0) cleaned.push({ path, trashed });
+    }
+    if (failures.length > 0) {
+      throw new Error(`雲端同名重複清理失敗（${failures.join("、")}），為避免下載編號副本已停止同步`);
+    }
+    return cleaned;
   }
 
   async downloadFile(path: string): Promise<SyncFile> {
