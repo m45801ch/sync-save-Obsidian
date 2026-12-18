@@ -261,7 +261,7 @@ describe("SyncService", () => {
 
     expect(events).toContainEqual(expect.objectContaining({
       type: "sync-progress",
-      message: expect.stringContaining("Planned 2 sync actions"),
+      message: expect.stringContaining("計畫 2 個動作"),
       progress: { current: 0, total: 2 },
     }));
     expect(events).toContainEqual(expect.objectContaining({
