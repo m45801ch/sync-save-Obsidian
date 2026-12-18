@@ -1799,6 +1799,15 @@ var OneDriveProvider = class extends CloudProvider {
 var import_obsidian4 = require("obsidian");
 var DEFAULT_GOOGLE_CLIENT_ID = "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
 var DEFAULT_GOOGLE_CLIENT_SECRET = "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";
+function resolveGoogleCredentials(clientId, clientSecret) {
+  const id = (clientId || "").trim();
+  const secret = (clientSecret || "").trim();
+  if (!!id !== !!secret)
+    return null;
+  if (id)
+    return { clientId: id, clientSecret: secret };
+  return { clientId: DEFAULT_GOOGLE_CLIENT_ID, clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET };
+}
 function encodeGoogleDriveRequest(body, fileContent) {
   if (body instanceof ArrayBuffer && !fileContent) {
     return { body, contentType: "application/octet-stream" };
@@ -1879,13 +1888,17 @@ var GoogleDriveProvider = class extends CloudProvider {
     this.onTokenRefreshed = onTokenRefreshed;
   }
   async exchangeCodeForToken(code, codeVerifier) {
+    const credentials = resolveGoogleCredentials(this.config.clientId, this.config.clientSecret);
+    if (!credentials) {
+      return { success: false, message: "Client ID \u8207 Client Secret \u8981\u4E00\u8D77\u586B\uFF0C\u6216\u5169\u500B\u90FD\u7559\u7A7A\u4F7F\u7528\u5167\u5EFA\u9810\u8A2D" };
+    }
     try {
       const url = "https://oauth2.googleapis.com/token";
       const params = new URLSearchParams();
       params.append("grant_type", "authorization_code");
       params.append("code", code);
-      params.append("client_id", this.config.clientId || DEFAULT_GOOGLE_CLIENT_ID);
-      params.append("client_secret", this.config.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET);
+      params.append("client_id", credentials.clientId);
+      params.append("client_secret", credentials.clientSecret);
       const verifier = codeVerifier || this.config.codeVerifier;
       if (verifier) {
         params.append("code_verifier", verifier);
@@ -1922,13 +1935,16 @@ var GoogleDriveProvider = class extends CloudProvider {
   async refreshOAuth2Token() {
     if (!this.config.refreshToken)
       return false;
+    const credentials = resolveGoogleCredentials(this.config.clientId, this.config.clientSecret);
+    if (!credentials)
+      return false;
     try {
       const url = "https://oauth2.googleapis.com/token";
       const params = new URLSearchParams();
       params.append("grant_type", "refresh_token");
       params.append("refresh_token", this.config.refreshToken);
-      params.append("client_id", this.config.clientId || DEFAULT_GOOGLE_CLIENT_ID);
-      params.append("client_secret", this.config.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET);
+      params.append("client_id", credentials.clientId);
+      params.append("client_secret", credentials.clientSecret);
       const resp = await (0, import_obsidian4.requestUrl)({
         url,
         method: "POST",
@@ -1958,8 +1974,8 @@ var GoogleDriveProvider = class extends CloudProvider {
     }
   }
   async authorizeWithCode(code, codeVerifier) {
-    if (!this.config.clientId && !DEFAULT_GOOGLE_CLIENT_ID) {
-      return { success: false, message: "\u8ACB\u5148\u8F38\u5165 Client ID" };
+    if (!resolveGoogleCredentials(this.config.clientId, this.config.clientSecret)) {
+      return { success: false, message: "Client ID \u8207 Client Secret \u8981\u4E00\u8D77\u586B\uFF0C\u6216\u5169\u500B\u90FD\u7559\u7A7A\u4F7F\u7528\u5167\u5EFA\u9810\u8A2D" };
     }
     return this.exchangeCodeForToken(code, codeVerifier);
   }
@@ -3392,11 +3408,25 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
   }
   renderGoogleDriveSettings(container) {
     const s = this.plugin.settings.googledrive;
+    this.inputField(container, "\u81EA\u8A02 Client ID\uFF08\u9078\u586B\uFF0C\u7559\u7A7A\u4F7F\u7528\u5167\u5EFA\u9810\u8A2D\uFF09", s.clientId, (v) => {
+      s.clientId = v.trim();
+      this.plugin.saveSettings();
+    }, "xxxxxxxxxxxx.apps.googleusercontent.com");
+    this.inputField(container, "\u81EA\u8A02 Client Secret\uFF08\u9078\u586B\uFF0C\u8207 Client ID \u6210\u5C0D\u586B\u5BEB\uFF09", s.clientSecret, (v) => {
+      s.clientSecret = v.trim();
+      this.plugin.saveSettings();
+    }, "GOCSPX-...", "password");
     const authLinkBtnGroup = container.createDiv();
     authLinkBtnGroup.style.cssText = "margin: 8px 0; display: flex; gap: 8px;";
     const genLinkBtn = authLinkBtnGroup.createEl("button", { cls: "sync-btn sync-btn-secondary", text: "1. \u7522\u751F\u6388\u6B0A\u9023\u7D50" });
     genLinkBtn.addEventListener("click", async () => {
-      const clientId = "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
+      const customId = s.clientId.trim();
+      const customSecret = s.clientSecret.trim();
+      if (!!customId !== !!customSecret) {
+        new import_obsidian6.Notice("Client ID \u8207 Client Secret \u8981\u4E00\u8D77\u586B\uFF0C\u6216\u5169\u500B\u90FD\u7559\u7A7A\u4F7F\u7528\u5167\u5EFA\u9810\u8A2D");
+        return;
+      }
+      const clientId = customId || "147064468840-cqaqbijf1g60e6k2sonu18rr8jt30gkh.apps.googleusercontent.com";
       const verifier = generateCodeVerifier();
       this.plugin.settings.googledrive.codeVerifier = verifier;
       await this.plugin.saveSettings();
