@@ -124,4 +124,63 @@ describe("Google Drive transport", () => {
     await expect(provider.uploadFile("notes/a.md", new ArrayBuffer(0), Date.parse("2026-01-03T00:00:00Z"))).resolves.toBeUndefined();
     expect(methods).toEqual(["GET", "GET", "PATCH", "PATCH"]);
   });
+
+  it("trashes older same-path duplicates and keeps the newest", async () => {
+    const provider = new GoogleDriveProvider({
+      authType: "token",
+      accessToken: "token",
+      clientId: "",
+      clientSecret: "",
+      refreshToken: "",
+    }, "SyncSaveObsidian");
+    const patched: string[] = [];
+    const listing = {
+      files: [
+        { id: "old", name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-01-01T00:00:00Z", size: "3" },
+        { id: "new", name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-01-03T00:00:00Z", size: "3" },
+        { id: "mid", name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-01-02T00:00:00Z", size: "3" },
+        { id: "solo", name: "b.md", mimeType: "text/markdown", modifiedTime: "2026-01-01T00:00:00Z", size: "1" },
+      ],
+    };
+
+    (provider as any).rootFolderId = "root";
+    (provider as any).request = async (method: string, url: string, body?: unknown) => {
+      if (method === "GET") return { ok: true, status: 200, json: async () => listing };
+      patched.push(url);
+      expect(body).toEqual({ trashed: true });
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    await expect(provider.dedupeRemoteDuplicates()).resolves.toEqual([{ path: "a.md", trashed: 2 }]);
+    expect(patched.some((url) => url.endsWith("/files/old"))).toBe(true);
+    expect(patched.some((url) => url.endsWith("/files/mid"))).toBe(true);
+    expect(patched.some((url) => url.endsWith("/files/new"))).toBe(false);
+    expect(patched.some((url) => url.endsWith("/files/solo"))).toBe(false);
+  });
+
+  it("does nothing when there are no duplicates", async () => {
+    const provider = new GoogleDriveProvider({
+      authType: "token",
+      accessToken: "token",
+      clientId: "",
+      clientSecret: "",
+      refreshToken: "",
+    }, "SyncSaveObsidian");
+    const methods: string[] = [];
+
+    (provider as any).rootFolderId = "root";
+    (provider as any).request = async (method: string) => {
+      methods.push(method);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          files: [{ id: "one", name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-01-01T00:00:00Z", size: "3" }],
+        }),
+      };
+    };
+
+    await expect(provider.dedupeRemoteDuplicates()).resolves.toEqual([]);
+    expect(methods).toEqual(["GET"]);
+  });
 });
