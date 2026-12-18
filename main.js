@@ -359,6 +359,21 @@ var SyncService = class {
   }
   async createPlan() {
     var _a, _b;
+    if (this.provider.dedupeRemoteDuplicates) {
+      const cleaned = await this.provider.dedupeRemoteDuplicates();
+      for (const entry of cleaned) {
+        if (this.currentSummary) {
+          this.currentSummary.total += entry.trashed;
+          this.currentSummary.success += entry.trashed;
+          this.currentSummary.trashed += entry.trashed;
+        }
+        this.emit({
+          type: "sync-file",
+          message: `\u96F2\u7AEF\u540C\u540D\u91CD\u8907\u5DF2\u6E05\u7406\uFF1A${entry.path}\uFF08${entry.trashed} \u4EFD\u820A\u526F\u672C\u79FB\u81F3\u96F2\u7AEF\u5783\u573E\u6876\uFF0C\u4FDD\u7559\u6700\u65B0\uFF09`,
+          file: entry.path
+        });
+      }
+    }
     const listedRemote = await this.provider.listFiles("");
     const listedManifest = listedRemote.find((file) => file.path === MANIFEST_PATH);
     const remote = listedRemote.filter(
@@ -1934,7 +1949,7 @@ var GoogleDriveProvider = class extends CloudProvider {
   isConnected() {
     return this.connected;
   }
-  async listFiles(prefix) {
+  async listRawFiles() {
     if (!this.rootFolderId)
       return [];
     const allFiles = [];
@@ -1957,6 +1972,7 @@ var GoogleDriveProvider = class extends CloudProvider {
             folders.push({ id: item.id, path });
           } else {
             allFiles.push({
+              id: item.id,
               path,
               mtime: Date.parse(item.modifiedTime),
               size: Number(item.size || 0)
@@ -1967,6 +1983,49 @@ var GoogleDriveProvider = class extends CloudProvider {
       } while (pageToken);
     }
     return allFiles;
+  }
+  async listFiles(prefix) {
+    const files = await this.listRawFiles();
+    return files.map(({ path, mtime, size }) => ({ path, mtime, size }));
+  }
+  /**
+   * Google Drive allows several files with the same name in one folder.
+   * The sync planner keys files by path, so extra copies would otherwise
+   * be downloaded as numbered duplicates ("name 1.md"). Before planning,
+   * keep the newest copy of each path (largest wins ties) and move the
+   * rest to the Drive trash, where they stay recoverable for 30 days.
+   */
+  async dedupeRemoteDuplicates() {
+    const files = await this.listRawFiles();
+    const byPath = /* @__PURE__ */ new Map();
+    for (const file of files) {
+      const group = byPath.get(file.path);
+      if (group)
+        group.push(file);
+      else
+        byPath.set(file.path, [file]);
+    }
+    const cleaned = [];
+    const failures = [];
+    for (const [path, group] of byPath) {
+      if (group.length < 2)
+        continue;
+      const sorted = [...group].sort((a, b) => b.mtime - a.mtime || b.size - a.size);
+      let trashed = 0;
+      for (const extra of sorted.slice(1)) {
+        const resp = await this.request("PATCH", `${this.apiBase}/files/${extra.id}`, { trashed: true });
+        if (resp.ok)
+          trashed++;
+        else
+          failures.push(path);
+      }
+      if (trashed > 0)
+        cleaned.push({ path, trashed });
+    }
+    if (failures.length > 0) {
+      throw new Error(`\u96F2\u7AEF\u540C\u540D\u91CD\u8907\u6E05\u7406\u5931\u6557\uFF08${failures.join("\u3001")}\uFF09\uFF0C\u70BA\u907F\u514D\u4E0B\u8F09\u7DE8\u865F\u526F\u672C\u5DF2\u505C\u6B62\u540C\u6B65`);
+    }
+    return cleaned;
   }
   async downloadFile(path) {
     const fileId = await this.findFileId(path);
