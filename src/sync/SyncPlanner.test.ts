@@ -14,12 +14,14 @@ describe("buildSyncPlan", () => {
     expect(plan("download-only", [], [file("a.md", 2, 1)]).actions).toMatchObject([{ type: "download", path: "a.md" }]);
   });
 
-  it("does not import remote-only files in upload-delete mode", () => {
-    expect(plan("upload-delete", [], [file("remote.md", 2, 1)]).actions).toEqual([]);
+  it("mirrors in upload-delete mode: remote-only files go to trash even without a manifest entry", () => {
+    expect(plan("upload-delete", [], [file("remote.md", 2, 1)]).actions)
+      .toMatchObject([{ type: "move-remote-to-trash", path: "remote.md" }]);
   });
 
-  it("does not import local-only files in download-delete mode", () => {
-    expect(plan("download-delete", [file("local.md", 2, 1)], []).actions).toEqual([]);
+  it("mirrors in download-delete mode: local-only files are deleted even without a manifest entry", () => {
+    expect(plan("download-delete", [file("local.md", 2, 1)], []).actions)
+      .toMatchObject([{ type: "delete-local", path: "local.md" }]);
   });
 
   it("keeps the local side authoritative for conflicts in upload-delete mode", () => {
@@ -37,7 +39,8 @@ describe("buildSyncPlan", () => {
   });
 
   it("does not treat inherited object properties as manifest entries", () => {
-    expect(plan("upload-delete", [], [file("constructor", 2, 1)]).actions).toEqual([]);
+    expect(plan("upload-delete", [], [file("constructor", 2, 1)]).actions)
+      .toMatchObject([{ type: "move-remote-to-trash", path: "constructor", reason: "mirror: not present locally" }]);
   });
 
   it("does not count inherited object properties as comparable paths", () => {
