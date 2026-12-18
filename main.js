@@ -477,6 +477,7 @@ var SyncService = class {
     };
     const actions = plan.actions.map((action, index) => ({ action, index })).sort((left, right) => order[left.action.type] - order[right.action.type] || left.index - right.index).map(({ action }) => action);
     let current = 0;
+    const failures = [];
     for (const action of actions) {
       this.throwIfStopRequested();
       try {
@@ -484,7 +485,9 @@ var SyncService = class {
         this.recordSuccess(action.type);
       } catch (error) {
         this.recordFailure();
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(`${action.path}\uFF08${message}\uFF09`);
+        this.emit({ type: "sync-error", message: `\u540C\u6B65\u5931\u6557\uFF1A${action.path}\uFF08${message}\uFF09`, file: action.path });
       }
       current++;
       this.emit({
@@ -496,6 +499,9 @@ var SyncService = class {
     }
     await this.cleanupPublicDuplicates();
     await this.saveManifest();
+    if (failures.length > 0) {
+      throw new Error(`\u6709 ${failures.length} \u500B\u6A94\u6848\u540C\u6B65\u5931\u6557\uFF1A${failures.slice(0, 3).join("\uFF1B")}${failures.length > 3 ? "\u2026" : ""}`);
+    }
   }
   isPublicCleanupMode() {
     const mode = this.getSyncMode();
@@ -723,7 +729,8 @@ var SyncService = class {
   }
   async writeVerifiedToPath(path, data) {
     await this.ensureParentFolder(path);
-    const tempPath = `${path}.sync-save-tmp-${Date.now()}`;
+    const slash = path.lastIndexOf("/");
+    const tempPath = `${slash >= 0 ? path.slice(0, slash + 1) : ""}.sync-save-tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       await this.vault.createBinary(tempPath, data);
       const tempStat = await this.vault.adapter.stat(tempPath);
