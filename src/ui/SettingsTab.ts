@@ -889,9 +889,9 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
       } else if (val === "local-cleanup") {
         modeDesc.setText("💡 整理本地資料庫：掃描本地 Vault，以檔名找出根目錄檔案與子資料夾的重複，保留分類資料夾的檔案，將根目錄檔案移至本機回收桶，不連線雲端。");
       } else if (val === "upload-delete") {
-        modeDesc.setText("💡 增量推送帶刪除：將本機新增或修改推送到雲端，並把本機已刪除的遠端檔案移入雲端垃圾桶。適合以本機為準的鏡像同步。");
+        modeDesc.setText("💡 增量推送帶刪除（鏡像）：雲端跟本機完全一致，本機沒有的雲端檔案一律移入雲端垃圾桶，包含其他裝置上傳的檔案。");
       } else if (val === "download-delete") {
-        modeDesc.setText("💡 增量拉取帶刪除：將雲端新增或修改拉取到本機，並把雲端已刪除的本機檔案移入選定的本機垃圾桶。適合以雲端為準的鏡像同步。");
+        modeDesc.setText("💡 增量拉取帶刪除（鏡像）：本機跟雲端完全一致，雲端沒有的本機檔案一律移入選定的本機垃圾桶。");
       } else {
         modeDesc.setText("💡 雙向同步：自動比對本機與雲端的最新異動，將兩端檔案同步至最新狀態。若發生衝突則套用下方的衝突處理策略。");
       }
