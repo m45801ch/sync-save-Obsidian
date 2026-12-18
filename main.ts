@@ -59,6 +59,7 @@ interface SyncSaveSettings {
   showLastSyncInStatusBar: boolean;
   lastSuccessSyncTime: number;
   remoteBaseDir: string;
+  deviceId: string;
 }
 
 const DEFAULT_SETTINGS: SyncSaveSettings = {
@@ -94,6 +95,7 @@ const DEFAULT_SETTINGS: SyncSaveSettings = {
   showLastSyncInStatusBar: true,
   lastSuccessSyncTime: 0,
   remoteBaseDir: "",
+  deviceId: "",
 };
 
 export default class SyncSavePlugin extends Plugin {
@@ -343,6 +345,29 @@ export default class SyncSavePlugin extends Plugin {
     }
   }
 
+  /**
+   * Stable per-device ID used to name this device's sync manifest.
+   * Stored in localStorage (never synced) so copying the vault or its
+   * settings to another device does not clone the identity; the
+   * settings copy is only a fallback where localStorage is unavailable.
+   */
+  getDeviceId(): string {
+    const key = "sync-save-device-id";
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored) return stored;
+      const generated = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(key, generated);
+      return generated;
+    } catch {
+      if (!this.settings.deviceId) {
+        this.settings.deviceId = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        void this.saveSettings();
+      }
+      return this.settings.deviceId;
+    }
+  }
+
   private confirmSyncMode(): Promise<boolean> {
     const modeInfo: Record<string, { label: string; desc: string; danger?: string }> = {
       "bidirectional": {
@@ -442,6 +467,7 @@ export default class SyncSavePlugin extends Plugin {
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
           trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId(),
         });
         syncService.on((event: SyncEvent) => this.handleSyncEvent({
           ...event,
@@ -485,6 +511,7 @@ export default class SyncSavePlugin extends Plugin {
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
           trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId(),
         });
 
         // 綁定狀態監聽，在日誌中標註當前是哪個雲端
@@ -592,6 +619,7 @@ export default class SyncSavePlugin extends Plugin {
           localDeleteDestination: this.settings.localDeleteDestination,
           largeChangeThreshold: this.settings.largeChangeThreshold,
           trashRetentionDays: this.settings.trashRetentionDays,
+          deviceId: this.getDeviceId(),
         });
 
         syncService.on((event: SyncEvent) => {
