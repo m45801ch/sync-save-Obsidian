@@ -14,6 +14,17 @@ const PROVIDER_ICONS = {
 
 export class SyncSaveSettingsTab extends PluginSettingTab {
   private plugin: SyncSavePlugin;
+  private syncHistorySection: HTMLElement | null = null;
+
+  /** Re-render only the sync history section (called after each sync). */
+  refreshSyncHistory(): void {
+    if (!this.syncHistorySection || !this.syncHistorySection.isConnected) return;
+    const parent = this.syncHistorySection.parentElement;
+    if (!parent) return;
+    const fresh = document.createElement("div");
+    parent.replaceChild(fresh, this.syncHistorySection);
+    this.renderSyncHistoryInto(fresh);
+  }
 
   constructor(app: App, plugin: SyncSavePlugin) {
     super(app, plugin);
@@ -1123,11 +1134,29 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
   }
 
   private renderSyncHistory(): void {
-    const { containerEl } = this;
+    const section = this.containerEl.createDiv({ cls: "sync-section" });
+    this.renderSyncHistoryInto(section);
+  }
 
-    const section = containerEl.createDiv({ cls: "sync-section" });
+  private renderSyncHistoryInto(section: HTMLElement): void {
+    section.empty();
+    section.addClass("sync-section");
+    this.syncHistorySection = section;
     const title = section.createDiv({ cls: "sync-section-title" });
     title.setText("同步記錄");
+
+    const last = this.plugin.lastSyncSummary;
+    const summaryCard = section.createDiv({ cls: "sync-card" });
+    if (last) {
+      const ok = last.failed === 0;
+      const head = summaryCard.createDiv({ cls: `sync-connection-status ${ok ? "success" : "error"}` });
+      head.setText(`${ok ? "✅" : "⚠️"} 最新同步 ${new Date(last.time).toLocaleString()}${last.provider ? `（${last.provider}）` : ""}：${ok ? "成功" : "有失敗"}`);
+      const detail = summaryCard.createDiv({ cls: "sync-toggle-desc" });
+      detail.setText(`同步數量 ${last.total}，成功 ${last.success}，失敗 ${last.failed}，丟入回收桶 ${last.trashed}`);
+    } else {
+      const head = summaryCard.createDiv({ cls: "sync-connection-status loading" });
+      head.setText("本次啟動後尚未同步");
+    }
 
     const logText = () => this.plugin.syncLog
       .map((entry) => `${new Date(entry.timestamp).toLocaleString()} ${entry.message}`)
@@ -1166,7 +1195,7 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
       return;
     }
 
-    for (const entry of entries) {
+    for (const entry of [...entries].reverse()) {
       const row = logContainer.createDiv({ cls: `sync-log-entry${entry.type === "sync-error" ? " error" : entry.type === "sync-complete" ? " success" : ""}` });
       const time = row.createSpan({ cls: "sync-log-time" });
       time.setText(new Date(entry.timestamp).toLocaleTimeString());
