@@ -323,6 +323,7 @@ var SyncService = class {
     return this.lastSyncTime;
   }
   async sync() {
+    var _a, _b, _c, _d;
     if (this.isSyncing) {
       this.emit({ type: "sync-error", message: "Sync already in progress" });
       return;
@@ -345,17 +346,22 @@ var SyncService = class {
       providerConnected = true;
       const plan = await this.createPlan();
       this.currentSummary.total = plan.actions.length;
+      const breakdown = plan.actions.reduce((counts, action) => {
+        var _a2;
+        counts[action.type] = ((_a2 = counts[action.type]) != null ? _a2 : 0) + 1;
+        return counts;
+      }, {});
       this.emit({
         type: "sync-progress",
-        message: `Planned ${plan.actions.length} sync actions`,
+        message: `\u6A21\u5F0F ${this.getSyncMode()}\uFF1A\u8A08\u756B ${plan.actions.length} \u500B\u52D5\u4F5C\uFF08\u4E0A\u50B3 ${(_a = breakdown["upload"]) != null ? _a : 0}\u3001\u4E0B\u8F09 ${(_b = breakdown["download"]) != null ? _b : 0}\u3001\u522A\u672C\u6A5F ${(_c = breakdown["delete-local"]) != null ? _c : 0}\u3001\u96F2\u7AEF\u79FB\u5783\u573E\u6876 ${(_d = breakdown["move-remote-to-trash"]) != null ? _d : 0}\uFF09`,
         progress: { current: 0, total: plan.actions.length }
       });
       const percentage = plan.comparableExistingPathCount === 0 ? 0 : plan.destructivePathCount / plan.comparableExistingPathCount * 100;
       const threshold = this.options.largeChangeThreshold;
       if (threshold && threshold > 0 && threshold < 100 && percentage > threshold) {
         const actionCounts = plan.actions.reduce((counts, action) => {
-          var _a;
-          counts[action.type] = ((_a = counts[action.type]) != null ? _a : 0) + 1;
+          var _a2;
+          counts[action.type] = ((_a2 = counts[action.type]) != null ? _a2 : 0) + 1;
           return counts;
         }, {});
         const actions = Object.entries(actionCounts).map(([type, count]) => `${type}=${count}`).join(", ");
