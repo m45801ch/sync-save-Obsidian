@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { encodeGoogleDriveRequest, flattenGoogleDriveTree, GoogleDriveProvider } from "./GoogleDriveProvider";
+import { encodeGoogleDriveRequest, flattenGoogleDriveTree, GoogleDriveProvider, resolveGoogleCredentials } from "./GoogleDriveProvider";
+
+describe("Google Drive credentials", () => {
+  it("uses the custom pair when both are filled", () => {
+    expect(resolveGoogleCredentials(" my-id ", " my-secret ")).toEqual({ clientId: "my-id", clientSecret: "my-secret" });
+  });
+
+  it("falls back to the built-in pair when both are blank", () => {
+    const resolved = resolveGoogleCredentials("", "  ");
+    expect(resolved?.clientId).toContain(".apps.googleusercontent.com");
+    expect(resolved?.clientSecret.length).toBeGreaterThan(0);
+  });
+
+  it("rejects a half-filled pair instead of mixing custom and default", () => {
+    expect(resolveGoogleCredentials("my-id", "")).toBeNull();
+    expect(resolveGoogleCredentials("", "my-secret")).toBeNull();
+  });
+});
 
 describe("Google Drive transport", () => {
   it("sends existing-file bytes without JSON serialization", () => {
