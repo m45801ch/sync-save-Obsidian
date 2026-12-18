@@ -68,6 +68,7 @@ export class SyncService {
   private encryption: Encryption;
   private options: SyncOptions;
   private isSyncing = false;
+  private stopRequested = false;
   private listeners: SyncListener[] = [];
   private lastSyncTime = 0;
   private syncTimer: number | null = null;
@@ -102,6 +103,28 @@ export class SyncService {
     return this.isSyncing;
   }
 
+  /**
+   * Ask a running sync to stop. The file currently being transferred
+   * finishes first; no further actions (including deletions) run, and
+   * the manifest is not saved, so the next sync re-plans from scratch.
+   * Returns false when no sync is running.
+   */
+  requestStop(): boolean {
+    if (!this.isSyncing) return false;
+    this.stopRequested = true;
+    return true;
+  }
+
+  isStopRequested(): boolean {
+    return this.stopRequested;
+  }
+
+  private throwIfStopRequested(): void {
+    if (this.stopRequested) {
+      throw new Error("同步已被使用者停止（已完成的檔案保留，未執行的動作已取消）");
+    }
+  }
+
   getLastSyncTime(): number {
     return this.lastSyncTime;
   }
@@ -113,6 +136,7 @@ export class SyncService {
     }
 
     this.isSyncing = true;
+    this.stopRequested = false;
     this.currentSummary = { total: 0, success: 0, failed: 0, trashed: 0 };
     this.emit({ type: "sync-start", message: "Starting sync..." });
 
@@ -152,6 +176,7 @@ export class SyncService {
         });
         return;
       }
+      this.throwIfStopRequested();
       await this.executePlan(plan);
 
       if (this.getSyncMode() === "upload-delete") await this.cleanupTrash();
@@ -279,6 +304,7 @@ export class SyncService {
 
     let current = 0;
     for (const action of actions) {
+      this.throwIfStopRequested();
       try {
         await this.executeAction(action);
         this.recordSuccess(action.type);
@@ -310,6 +336,7 @@ export class SyncService {
     const duplicates = findDuplicatePublicPaths(paths);
 
     for (const path of duplicates) {
+      this.throwIfStopRequested();
       try {
         if (this.options.localDeleteDestination === "obsidian-trash") {
           await this.vault.adapter.trashLocal(path);
@@ -342,6 +369,7 @@ export class SyncService {
     const localPaths = this.vault.getFiles().map((file) => file.path);
     const localDuplicates = findPublicDuplicatePaths(localPaths, this.publicCleanupCandidates);
     for (const path of localDuplicates) {
+      this.throwIfStopRequested();
       if (this.currentSummary) this.currentSummary.total++;
       try {
         if (this.options.localDeleteDestination === "obsidian-trash") {
