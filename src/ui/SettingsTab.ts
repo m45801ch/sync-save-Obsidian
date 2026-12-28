@@ -669,6 +669,37 @@ export class SyncSaveSettingsTab extends PluginSettingTab {
   private renderGoogleDriveSettings(container: HTMLElement): void {
     const s = this.plugin.settings.googledrive;
 
+    // Google Client ID／Secret 申請與查詢說明（預設摺疊，點擊展開）
+    const credentialHelp = container.createEl("details", { cls: "sync-connection-status" });
+    credentialHelp.style.cssText = "margin: 8px 0; color: var(--text-muted);";
+    const credentialHelpSummary = credentialHelp.createEl("summary", {
+      text: "如何申請 Google Client ID／Secret，以及重新查看先前建立的 ID（點擊展開）",
+    });
+    credentialHelpSummary.style.cssText = "cursor: pointer; color: var(--text-normal);";
+    const credentialHelpBody = credentialHelp.createDiv();
+    credentialHelpBody.style.cssText = "margin-top: 8px; line-height: 1.6;";
+    const addHelpParagraph = (text: string) => credentialHelpBody.createEl("p", { text });
+    const addHelpLink = (label: string, href: string) => {
+      const row = credentialHelpBody.createDiv();
+      const link = row.createEl("a", { text: label, href });
+      link.setAttr("target", "_blank");
+      link.setAttr("rel", "noopener noreferrer");
+    };
+    addHelpParagraph("申請新的 Client ID／Secret：");
+    addHelpParagraph("1. 開啟 Google Cloud Console，建立或選取專案；之後查詢時也要切回同一個 Google 帳號與同一個專案。");
+    addHelpParagraph("2. 啟用 Google Drive API（APIs & Services → Library → Google Drive API → Enable）。");
+    addHelpParagraph("3. 設定 Google Auth platform：個人帳號 Audience 選 External；若仍在 Testing 狀態，把要授權的帳號加入 Test users。Data Access 加入範圍 https://www.googleapis.com/auth/drive。");
+    addHelpParagraph("4. 到 Google Auth platform → Clients → Create Client，Application type 選 Desktop app（不要選 Web application），建立後立即複製 Client ID 與 Client Secret，或下載 JSON 妥善保存。");
+    addHelpParagraph("5. 回到這裡將 Client ID 與 Client Secret 成對填入下方欄位，再點「1. 產生授權連結」完成授權。");
+    addHelpParagraph("重新查看先前建立的 ID：用建立憑證時的同一個 Google 帳號登入 Console，專案選取器切換到建立憑證的專案，再到 Google Auth platform → Clients（舊介面：APIs & Services → Credentials），點入該 Desktop app 用戶端即可查看與複製 Client ID。");
+    addHelpParagraph("Client Secret 建立後不能查回完整內容：完整 Secret 只在建立當下顯示／開放下載，關閉後無法再查看。若遺失，請在該用戶端詳細資料的 Client secrets 區點 Add secret 新增一組，立即複製新 Secret，更新下方設定並重新授權；確認可用後，再停用或刪除舊 Secret。若介面沒有 Add secret，請建立新的 Desktop app 用戶端，改用新的一對 ID／Secret 重新授權。切勿把 Secret 貼到 GitHub、Issue 或截圖。");
+    addHelpParagraph("官方連結：");
+    addHelpLink("Google Cloud Console（建立／選取專案）", "https://console.cloud.google.com/");
+    addHelpLink("啟用 Google Drive API", "https://console.cloud.google.com/apis/library/drive.googleapis.com");
+    addHelpLink("Google Auth platform → Clients（申請／查詢用戶端）", "https://console.cloud.google.com/auth/clients");
+    addHelpLink("APIs & Services → Credentials（舊介面憑證頁）", "https://console.cloud.google.com/apis/credentials");
+    addHelpLink("Manage OAuth Clients（Secret 只在建立時顯示）", "https://support.google.com/cloud/answer/15549257");
+
     // 自訂 OAuth 憑證（選填）：兩個都留空使用內建預設，填了就用自己的
     this.inputField(container, "自訂 Client ID（選填，留空使用內建預設）", s.clientId, (v) => {
       s.clientId = v.trim();
