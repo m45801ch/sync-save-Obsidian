@@ -3420,6 +3420,35 @@ var SyncSaveSettingsTab = class extends import_obsidian6.PluginSettingTab {
   }
   renderGoogleDriveSettings(container) {
     const s = this.plugin.settings.googledrive;
+    const credentialHelp = container.createEl("details", { cls: "sync-connection-status" });
+    credentialHelp.style.cssText = "margin: 8px 0; color: var(--text-muted);";
+    const credentialHelpSummary = credentialHelp.createEl("summary", {
+      text: "\u5982\u4F55\u7533\u8ACB Google Client ID\uFF0FSecret\uFF0C\u4EE5\u53CA\u91CD\u65B0\u67E5\u770B\u5148\u524D\u5EFA\u7ACB\u7684 ID\uFF08\u9EDE\u64CA\u5C55\u958B\uFF09"
+    });
+    credentialHelpSummary.style.cssText = "cursor: pointer; color: var(--text-normal);";
+    const credentialHelpBody = credentialHelp.createDiv();
+    credentialHelpBody.style.cssText = "margin-top: 8px; line-height: 1.6;";
+    const addHelpParagraph = (text) => credentialHelpBody.createEl("p", { text });
+    const addHelpLink = (label, href) => {
+      const row = credentialHelpBody.createDiv();
+      const link = row.createEl("a", { text: label, href });
+      link.setAttr("target", "_blank");
+      link.setAttr("rel", "noopener noreferrer");
+    };
+    addHelpParagraph("\u7533\u8ACB\u65B0\u7684 Client ID\uFF0FSecret\uFF1A");
+    addHelpParagraph("1. \u958B\u555F Google Cloud Console\uFF0C\u5EFA\u7ACB\u6216\u9078\u53D6\u5C08\u6848\uFF1B\u4E4B\u5F8C\u67E5\u8A62\u6642\u4E5F\u8981\u5207\u56DE\u540C\u4E00\u500B Google \u5E33\u865F\u8207\u540C\u4E00\u500B\u5C08\u6848\u3002");
+    addHelpParagraph("2. \u555F\u7528 Google Drive API\uFF08APIs & Services \u2192 Library \u2192 Google Drive API \u2192 Enable\uFF09\u3002");
+    addHelpParagraph("3. \u8A2D\u5B9A Google Auth platform\uFF1A\u500B\u4EBA\u5E33\u865F Audience \u9078 External\uFF1B\u82E5\u4ECD\u5728 Testing \u72C0\u614B\uFF0C\u628A\u8981\u6388\u6B0A\u7684\u5E33\u865F\u52A0\u5165 Test users\u3002Data Access \u52A0\u5165\u7BC4\u570D https://www.googleapis.com/auth/drive\u3002");
+    addHelpParagraph("4. \u5230 Google Auth platform \u2192 Clients \u2192 Create Client\uFF0CApplication type \u9078 Desktop app\uFF08\u4E0D\u8981\u9078 Web application\uFF09\uFF0C\u5EFA\u7ACB\u5F8C\u7ACB\u5373\u8907\u88FD Client ID \u8207 Client Secret\uFF0C\u6216\u4E0B\u8F09 JSON \u59A5\u5584\u4FDD\u5B58\u3002");
+    addHelpParagraph("5. \u56DE\u5230\u9019\u88E1\u5C07 Client ID \u8207 Client Secret \u6210\u5C0D\u586B\u5165\u4E0B\u65B9\u6B04\u4F4D\uFF0C\u518D\u9EDE\u300C1. \u7522\u751F\u6388\u6B0A\u9023\u7D50\u300D\u5B8C\u6210\u6388\u6B0A\u3002");
+    addHelpParagraph("\u91CD\u65B0\u67E5\u770B\u5148\u524D\u5EFA\u7ACB\u7684 ID\uFF1A\u7528\u5EFA\u7ACB\u6191\u8B49\u6642\u7684\u540C\u4E00\u500B Google \u5E33\u865F\u767B\u5165 Console\uFF0C\u5C08\u6848\u9078\u53D6\u5668\u5207\u63DB\u5230\u5EFA\u7ACB\u6191\u8B49\u7684\u5C08\u6848\uFF0C\u518D\u5230 Google Auth platform \u2192 Clients\uFF08\u820A\u4ECB\u9762\uFF1AAPIs & Services \u2192 Credentials\uFF09\uFF0C\u9EDE\u5165\u8A72 Desktop app \u7528\u6236\u7AEF\u5373\u53EF\u67E5\u770B\u8207\u8907\u88FD Client ID\u3002");
+    addHelpParagraph("Client Secret \u5EFA\u7ACB\u5F8C\u4E0D\u80FD\u67E5\u56DE\u5B8C\u6574\u5167\u5BB9\uFF1A\u5B8C\u6574 Secret \u53EA\u5728\u5EFA\u7ACB\u7576\u4E0B\u986F\u793A\uFF0F\u958B\u653E\u4E0B\u8F09\uFF0C\u95DC\u9589\u5F8C\u7121\u6CD5\u518D\u67E5\u770B\u3002\u82E5\u907A\u5931\uFF0C\u8ACB\u5728\u8A72\u7528\u6236\u7AEF\u8A73\u7D30\u8CC7\u6599\u7684 Client secrets \u5340\u9EDE Add secret \u65B0\u589E\u4E00\u7D44\uFF0C\u7ACB\u5373\u8907\u88FD\u65B0 Secret\uFF0C\u66F4\u65B0\u4E0B\u65B9\u8A2D\u5B9A\u4E26\u91CD\u65B0\u6388\u6B0A\uFF1B\u78BA\u8A8D\u53EF\u7528\u5F8C\uFF0C\u518D\u505C\u7528\u6216\u522A\u9664\u820A Secret\u3002\u82E5\u4ECB\u9762\u6C92\u6709 Add secret\uFF0C\u8ACB\u5EFA\u7ACB\u65B0\u7684 Desktop app \u7528\u6236\u7AEF\uFF0C\u6539\u7528\u65B0\u7684\u4E00\u5C0D ID\uFF0FSecret \u91CD\u65B0\u6388\u6B0A\u3002\u5207\u52FF\u628A Secret \u8CBC\u5230 GitHub\u3001Issue \u6216\u622A\u5716\u3002");
+    addHelpParagraph("\u5B98\u65B9\u9023\u7D50\uFF1A");
+    addHelpLink("Google Cloud Console\uFF08\u5EFA\u7ACB\uFF0F\u9078\u53D6\u5C08\u6848\uFF09", "https://console.cloud.google.com/");
+    addHelpLink("\u555F\u7528 Google Drive API", "https://console.cloud.google.com/apis/library/drive.googleapis.com");
+    addHelpLink("Google Auth platform \u2192 Clients\uFF08\u7533\u8ACB\uFF0F\u67E5\u8A62\u7528\u6236\u7AEF\uFF09", "https://console.cloud.google.com/auth/clients");
+    addHelpLink("APIs & Services \u2192 Credentials\uFF08\u820A\u4ECB\u9762\u6191\u8B49\u9801\uFF09", "https://console.cloud.google.com/apis/credentials");
+    addHelpLink("Manage OAuth Clients\uFF08Secret \u53EA\u5728\u5EFA\u7ACB\u6642\u986F\u793A\uFF09", "https://support.google.com/cloud/answer/15549257");
     this.inputField(container, "\u81EA\u8A02 Client ID\uFF08\u9078\u586B\uFF0C\u7559\u7A7A\u4F7F\u7528\u5167\u5EFA\u9810\u8A2D\uFF09", s.clientId, (v) => {
       s.clientId = v.trim();
       this.plugin.saveSettings();
