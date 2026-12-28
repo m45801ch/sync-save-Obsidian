@@ -47,6 +47,49 @@ Search for "Sync Save" in the community plugin list.
 4. Click "Test" to verify the connection
 5. Click "Sync Now" to begin syncing
 
+### Google Drive 自訂 Client ID／Secret（選填）
+
+Google Drive 的自訂 Client ID 與 Client Secret 可以留空使用內建預設；若要改用自己的 Google Cloud 專案，兩者必須成對填寫。申請與查詢方法如下，預設摺疊，點擊標題才展開：
+
+<details>
+<summary><strong>如何申請 Google Client ID／Secret，以及查詢先前建立的 ID</strong></summary>
+
+#### 一、申請新的 Client ID／Secret
+
+1. 開啟 [Google Cloud Console](https://console.cloud.google.com/)，在上方專案選取器建立新專案，或選取要使用的既有專案。之後查詢憑證時，也必須切回同一個 Google 帳號與同一個專案。
+2. 啟用 Google Drive API：進入 **APIs & Services（API 和服務）→ Library（程式庫）**，搜尋 **Google Drive API**，點選 **Enable（啟用）**。
+3. 設定 Google Auth platform（舊介面稱 OAuth consent screen／OAuth 同意畫面）：
+   - **Branding（品牌）**：填寫應用程式名稱與使用者支援電子郵件。
+   - **Audience（目標對象）**：個人 Google 帳號選 **External（外部）**；只有 Google Workspace 組織內部使用時才選 **Internal（內部）**。
+   - 若 External 專案仍在 **Testing（測試）** 狀態，到 **Audience → Test users（測試使用者）** 加入實際要授權的 Google 帳號；未加入的帳號無法完成授權。
+   - **Data Access（資料存取）→ Add or Remove Scopes（新增或移除範圍）**：加入 Sync Save 授權時使用的範圍 `https://www.googleapis.com/auth/drive`。此範圍可檢視與管理 Drive 中的全部檔案，屬於 Google 的 restricted scope，請只授權給自己建立、自己信任的專案。
+4. 建立 OAuth 用戶端：進入 **Google Auth platform → Clients（用戶端）→ Create Client（建立用戶端）**（舊介面：**APIs & Services → Credentials（憑證）→ Create Credentials → OAuth client ID**）。
+   - **Application type（應用程式類型）**選 **Desktop app（桌面應用程式）**，不要選 Web application、Android 或 iOS。Sync Save 是本機 Obsidian 外掛，授權後會回到 `http://localhost`，與桌面應用程式的 loopback 流程相符。
+   - **Name（名稱）**可填 `Sync Save Obsidian`，此名稱只顯示在 Google Cloud Console。
+   - 點選 **Create（建立）**。
+5. 建立完成時，立即複製 **Client ID** 與 **Client Secret**，或下載 JSON 並妥善保存。Google 現在只在建立當下顯示／開放下載完整 Client Secret，關閉視窗後不能再查看完整內容；不要把 Secret 貼到 GitHub、Issue、截圖或公開文件。
+6. 回到 Obsidian 的 **Sync Save → Google Drive** 設定，將 Client ID 與 Client Secret 成對填入，再依序點選 **1. 產生授權連結**、在瀏覽器登入並同意授權。瀏覽器跳轉到 `http://localhost/?code=...` 後即使顯示無法連上網站也屬正常；複製整串網址或 `code=` 後方的代碼，貼回 **2. 授權碼**，再點選 **3. 啟用驗證**。
+
+> 注意：External 專案若維持 Testing 狀態，refresh token 可能在 7 天後失效，需要重新授權。若要長期自用，可在 **Google Auth platform → Audience** 評估發布狀態；未驗證應用程式與 restricted scope 仍可能出現警告或使用者上限，公開提供他人使用前應先完成 Google 要求的驗證。授權畫面若出現未驗證警告，請先確認專案與帳號確實是自己的，再決定是否繼續。
+
+#### 二、查詢先前建立的 Client ID
+
+1. 用建立憑證時的同一個 Google 帳號登入 [Google Cloud Console](https://console.cloud.google.com/)。
+2. 在上方專案選取器切換到建立憑證的專案。若找不到，先逐一檢查其他專案；憑證只會出現在它所屬的專案中。
+3. 進入 **Google Auth platform → Clients（用戶端）**；舊介面則進入 **APIs & Services（API 和服務）→ Credentials（憑證）**，也可直接開啟 [憑證頁](https://console.cloud.google.com/apis/credentials)。
+4. 在 **OAuth 2.0 Client IDs** 清單中，依名稱與應用程式類型找到先前建立的 **Desktop app** 用戶端，點入詳細資料即可查看與複製 **Client ID**。
+5. **Client Secret 無法用同樣方法查回完整內容**：建立後完整 Secret 不再顯示或下載。若當初沒有保存，請在該用戶端的 **Client secrets** 區新增／輪替一組新 Secret，建立當下立即複製，更新 Sync Save 設定並重新授權；確認新 Secret 可用後，再停用或刪除舊 Secret。若介面沒有新增 Secret 的選項，請建立新的 Desktop app 用戶端，改用新的一對 Client ID／Secret 重新授權。
+
+#### 官方參考
+
+- [Google Drive API：啟用 API、設定同意畫面與建立桌面用戶端](https://developers.google.com/workspace/drive/api/quickstart/python)
+- [OAuth 2.0 for Desktop Apps](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Configure the OAuth consent screen and choose scopes](https://developers.google.com/workspace/guides/configure-oauth-consent)
+- [Manage OAuth Clients（Client Secret 只在建立時顯示）](https://support.google.com/cloud/answer/15549257)
+- [OAuth app state overview（Testing／External／驗證狀態）](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
+
+</details>
+
 ## Configuration
 
 | Setting | Description |
